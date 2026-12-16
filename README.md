@@ -1,6 +1,6 @@
 # Anchorline news-driven paper-trading pilot
 
-Alpaca **paper** account only. One FastAPI app on Vercel Hobby, one Postgres database.
+Alpaca **paper** account only. One FastAPI app on Vercel Hobby, one Neon Postgres database (pooled URL).
 `POST /api/tick` runs one stateless cycle; cron-job.org calls it every 5 min, GitHub Actions every 10 min as backup.
 
 Setup:

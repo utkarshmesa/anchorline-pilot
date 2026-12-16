@@ -1,0 +1,82 @@
+"""Pure risk logic. No I/O."""
+import math
+from dataclasses import dataclass, field
+
+from app.config import MAX_UP_FROM_PREV_CLOSE_PCT, MIN_PREV_DOLLAR_VOLUME, MIN_PRICE
+
+
+@dataclass
+class Account:
+    equity: float
+    cash: float
+    open_buy_notional: float
+    positions: dict[str, float] = field(default_factory=dict)  # ticker -> market value
+    day_start_equity: float = 0.0
+
+
+@dataclass
+class Candidate:
+    ticker: str
+    price: float
+    prev_close: float
+    prev_dollar_volume: float
+    score: float
+    direction: str
+    sector: str
+    has_news_url: bool
+    conflicts_with_note: bool
+
+
+def check_entry(c: Candidate, a: Account, s: dict, opened_today: int, traded_today: set[str]) -> tuple[bool, str]:
+    if not c.has_news_url:
+        return False, "no news URL"
+    if s["entries_paused"]:
+        return False, "entries paused by Karthik"
+    if c.direction != "positive":
+        return False, f"direction {c.direction}, long only"
+    if c.score < s["min_score"]:
+        return False, f"score {c.score:.3f} below min {s['min_score']}"
+    if c.ticker in s["excluded_tickers"]:
+        return False, f"{c.ticker} excluded"
+    if c.sector in s["excluded_sectors"]:
+        return False, f"sector {c.sector} excluded"
+    if c.conflicts_with_note:
+        return False, "conflicts with standing note"
+    if c.price < MIN_PRICE:
+        return False, f"price {c.price} below ${MIN_PRICE:g}"
+    if c.prev_dollar_volume < MIN_PREV_DOLLAR_VOLUME:
+        return False, "previous-day dollar volume below $10M"
+    if c.prev_close > 0 and (c.price / c.prev_close - 1) * 100 > MAX_UP_FROM_PREV_CLOSE_PCT:
+        return False, f"already moved >{MAX_UP_FROM_PREV_CLOSE_PCT:g}% from previous close"
+    if c.ticker in traded_today:
+        return False, f"{c.ticker} already traded today"
+    if opened_today >= s["max_new_trades_per_day"]:
+        return False, "daily new-trade limit reached"
+    if a.equity <= a.day_start_equity * (1 - s["daily_loss_halt_pct"] / 100):
+        return False, "daily loss halt"
+    return True, "ok"
+
+
+def size_entry(price: float, ticker: str, a: Account, s: dict) -> int:
+    if price <= 0:
+        return 0
+    entry = a.equity * s["entry_size_pct"] / 100
+    cap_room = a.equity * s["position_cap_pct"] / 100 - a.positions.get(ticker, 0.0)
+    cash_room = a.cash - a.equity * s["cash_reserve_pct"] / 100 - a.open_buy_notional
+    return max(0, math.floor(min(entry, cap_room, cash_room) / price))
+
+
+def trims(positions_qty_px: dict[str, tuple[int, float]], equity: float, s: dict) -> dict[str, int]:
+    out = {}
+    cap = equity * s["position_cap_pct"] / 100
+    target = equity * s["entry_size_pct"] / 100
+    for ticker, (qty, px) in positions_qty_px.items():
+        if px > 0 and qty * px > cap:
+            sell = qty - math.floor(target / px)
+            if sell > 0:
+                out[ticker] = min(sell, qty)
+    return out
+
+
+def bracket_prices(price: float, s: dict) -> tuple[float, float]:
+    return (round(price * (1 - s["stop_loss_pct"] / 100), 2), round(price * (1 + s["take_profit_pct"] / 100), 2))
