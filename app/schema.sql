@@ -27,3 +27,4 @@ create table if not exists equity (at timestamptz primary key, equity numeric no
 create table if not exists ticks (id serial primary key, at timestamptz not null default now(), ok bool not null, error text);
 create table if not exists families (id int primary key, name text not null, share_pct numeric not null);
 create table if not exists tick_lock (id int primary key, locked_until timestamptz not null);
+alter table signals add column if not exists conflicts bool not null default false;
