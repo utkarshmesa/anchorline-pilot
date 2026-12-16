@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>News-driven paper-trading pilot</h1>
+<p class="note">$100,000 of paper money, 14–18 December 2026. Every trade comes from one public news item, has a written reason, and is sold within three trading days.</p>
+<div class="tiles">
+  <div class="tile"><div class="k">Portfolio</div><div class="v">{{ st.equity|usd }}</div></div>
+  <div class="tile"><div class="k">Return</div><div class="v {{ 'up' if st.ret >= 0 else 'down' }}">{{ st.ret|pct }}</div></div>
+  <div class="tile"><div class="k">Completed trades</div><div class="v">{{ st.completed }} / 20</div></div>
+</div>
+<h2>Views</h2>
+<ul>
+  <li><a href="/karthik">Karthik</a>: every trade, its reason and news link, rejected ideas, conditions, emails and daily cost.</li>
+  <li><a href="/family/1">Family 1</a>: one family's share of the portfolio (representative family view).</li>
+  <li><a href="/summary">Mr Anand</a>: how the portfolio is doing overall.</li>
+</ul>
+{% endblock %}

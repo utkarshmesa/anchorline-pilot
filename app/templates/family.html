@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} – Anchorline pilot{% endblock %}
+{% block body %}
+<h1>{{ name }}</h1>
+<p class="note">Assumption: the 14 families hold equal shares, so {{ name }} owns {{ "%.2f"|format(share_pct) }}% of the portfolio.</p>
+<div class="tiles">
+  <div class="tile"><div class="k">Your share</div><div class="v">{{ "%.2f"|format(share_pct) }}%</div></div>
+  <div class="tile"><div class="k">Value now</div><div class="v">{{ value|usd }}</div></div>
+  <div class="tile"><div class="k">Value at start</div><div class="v">{{ start|usd }}</div></div>
+  <div class="tile"><div class="k">Profit / loss</div><div class="v {{ 'up' if value >= start else 'down' }}">{{ (value - start)|usd }}</div></div>
+</div>
+{{ st.curve|safe }}
+<h2>Your share of each holding</h2>
+{% if holdings %}
+<div class="scroll"><table><tr><th>Stock</th><th>Shares (your part)</th><th>Value (your part)</th></tr>
+{% for t, q, v in holdings %}<tr><td>{{ t }}</td><td class="n">{{ "%.2f"|format(q) }}</td><td class="n">{{ v|usd }}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="note">No open positions right now: the money is in cash.</p>{% endif %}
+{% endblock %}

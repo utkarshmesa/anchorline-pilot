@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Summary – Anchorline pilot{% endblock %}
+{% block body %}
+<h1>Portfolio summary</h1>
+<div class="tiles">
+  <div class="tile"><div class="k">Portfolio value</div><div class="v">{{ st.equity|usd }}</div></div>
+  <div class="tile"><div class="k">Return vs $100,000</div><div class="v {{ 'up' if st.ret >= 0 else 'down' }}">{{ st.ret|pct }}</div></div>
+  <div class="tile"><div class="k">Cash</div><div class="v">{{ st.cash|usd }}</div></div>
+  <div class="tile"><div class="k">Completed trades</div><div class="v">{{ st.completed }} / 20</div></div>
+</div>
+{{ st.curve|safe }}
+<h2>Rules</h2>
+{% if broken %}
+<div class="bad"><b>Attention:</b><ul>{% for b in broken %}<li>{{ b }}</li>{% endfor %}</ul></div>
+{% else %}
+<div class="ok">All rules held: no stock above the position cap, cash never below zero, no position held past its sell time.</div>
+{% endif %}
+<h2>Best and worst completed trade</h2>
+{% if best %}
+<p>Best: <b>{{ best[0] }}</b> <span class="up">{{ best[1]|usd }}</span> · Worst: <b>{{ worst[0] }}</b> <span class="{{ 'down' if worst[1] < 0 else 'up' }}">{{ worst[1]|usd }}</span></p>
+{% else %}<p class="note">No completed trades yet.</p>{% endif %}
+{% endblock %}

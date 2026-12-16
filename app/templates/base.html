@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Anchorline pilot{% endblock %}</title>
+<style>
+  :root { --ink:#16202a; --muted:#5b6875; --line:#dde3e8; --bg:#f7f8f6; --card:#fff; --up:#17663a; --down:#a12a2a; --accent:#1f4e79; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:var(--ink); color:#fff; padding:14px 20px; display:flex; gap:20px; align-items:baseline; flex-wrap:wrap; }
+  header b { font-size:17px; letter-spacing:.02em; }
+  header a { color:#cfd8e0; text-decoration:none; } header a:hover { color:#fff; }
+  main { max-width:1100px; margin:0 auto; padding:20px; }
+  h1 { font-size:22px; margin:6px 0 4px; } h2 { font-size:16px; margin:28px 0 8px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  .note { color:var(--muted); font-size:13px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin:14px 0; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+  .tile .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
+  .tile .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); font-size:13.5px; }
+  th, td { text-align:left; padding:7px 9px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:#eef1f3; font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .scroll { overflow-x:auto; }
+  .up { color:var(--up); } .down { color:var(--down); }
+  .ok { background:#e6f3ea; border:1px solid #b9dcc4; padding:10px 14px; border-radius:8px; }
+  .bad { background:#fbeaea; border:1px solid #e7bcbc; padding:10px 14px; border-radius:8px; }
+  .chart { width:100%; height:140px; color:var(--accent); background:var(--card); border:1px solid var(--line); border-radius:8px; }
+  a { color:var(--accent); }
+  footer { max-width:1100px; margin:30px auto; padding:0 20px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header><b>Anchorline pilot</b>
+  <a href="/">Home</a><a href="/karthik">Karthik</a><a href="/family/1">Family 1</a><a href="/summary">Mr Anand</a>
+</header>
+<main>{% block body %}{% endblock %}</main>
+<footer>Paper trading on Alpaca: pretend money at real prices. Nothing here is investment advice.
+  Last successful system check: {{ st.last_tick|t if st.last_tick else "none yet" }}.</footer>
+</body>
+</html>
