@@ -1,0 +1,6 @@
+{"news": [
+  {"id": 1, "headline": "Acme Corp beats Q4 estimates, raises guidance", "summary": "Acme reported EPS of $1.20 vs $1.05 expected.",
+   "created_at": "2026-12-16T13:05:00Z", "url": "https://www.benzinga.com/news/1", "symbols": ["acme"], "source": "benzinga"},
+  {"id": 2, "headline": "No url item", "summary": "", "created_at": "2026-12-16T13:06:00Z", "url": "", "symbols": ["XYZ"]},
+  {"id": 3, "headline": "No time item", "summary": "", "url": "https://www.benzinga.com/news/3", "symbols": ["XYZ"]}
+], "next_page_token": null}
