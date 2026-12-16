@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.venv/
+.superpowers/
+.claude/
+.pytest_cache/
+**/__pycache__/
+tests/
+docs/
+KICKOFF_PROMPT.md
