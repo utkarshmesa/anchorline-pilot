@@ -84,3 +84,9 @@ def test_health_has_no_deep_checks(client):
     r = client.get("/health?deep=1", headers={"Authorization": f"Bearer {TOKEN}"})
     assert r.status_code == 200 and "checks" not in r.json()
     assert not hasattr(web, "_deep_checks")
+
+
+def test_scope_shows_pilot_dates_from_env(client, monkeypatch):
+    monkeypatch.setenv("PILOT_START", "2026-12-14")
+    monkeypatch.setenv("PILOT_END", "2026-12-21")
+    assert "14 Dec – 21 Dec" in client.get("/").text

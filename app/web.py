@@ -123,6 +123,8 @@ def _rules(conn, st, settings) -> list[dict]:
 
 def _render(request, template, **ctx):
     ctx.setdefault("mail", os.environ.get("MAIL_ADDRESS", ""))
+    days = _days()
+    ctx.setdefault("scope", f"{days[0].day} {days[0]:%b} \u2013 {days[-1].day} {days[-1]:%b}" if days else "")
     return templates.TemplateResponse(request, template, ctx)
 
 
