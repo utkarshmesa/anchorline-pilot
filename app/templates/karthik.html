@@ -1,62 +1,137 @@
 {% extends "base.html" %}
-{% block title %}Karthik – Anchorline pilot{% endblock %}
+{% block title %}Trades and ideas – Anchorline pilot{% endblock %}
+{% block crumb %}Trades and ideas{% endblock %}
+{% block action %}{% if mail %}<a class="btn" href="mailto:{{ mail }}?subject=Change%20of%20conditions&body=Please%20change%3A%20">Email a change</a>{% endif %}{% endblock %}
 {% block body %}
-<h1>Full picture</h1>
-<div class="tiles">
-  <div class="tile"><div class="k">Equity</div><div class="v">{{ st.equity|usd }}</div></div>
-  <div class="tile"><div class="k">Cash</div><div class="v">{{ st.cash|usd }}</div></div>
-  <div class="tile"><div class="k">Return</div><div class="v {{ 'up' if st.ret >= 0 else 'down' }}">{{ st.ret|pct }}</div></div>
-  <div class="tile"><div class="k">Completed trades</div><div class="v">{{ st.completed }} / 20</div></div>
+<div class="title-row">
+  <div>
+    <h1>Trades and ideas</h1>
+    <p class="finding">{{ finding }}</p>
+  </div>
 </div>
-{{ st.curve|safe }}
 
-<h2>Every trade</h2>
-{% if trades %}
-<div class="scroll"><table>
-<tr><th>Bought</th><th>Sold / sell by</th><th>Stock</th><th>Qty</th><th>Entry</th><th>Exit</th><th>P&amp;L</th><th>Reason and news</th><th>Source (trust)</th></tr>
-{% for r in trades %}
-<tr><td>{{ r[0]|t }}</td>
-<td>{% if r[1] %}{{ r[1]|t }}<br><span class="note">{{ r[7] }}</span>{% else %}<span class="note">by</span> {{ r[8]|t }}{% endif %}</td>
-<td><b>{{ r[2] }}</b></td><td class="n">{{ r[3] }}</td>
-<td class="n">{{ "%.2f"|format(r[4]) if r[4] is not none else "pending" }}</td>
-<td class="n">{{ "%.2f"|format(r[5]) if r[5] is not none else "" }}</td>
-<td class="n {{ 'up' if (r[6] or 0) >= 0 else 'down' }}">{{ r[6]|usd if r[1] else "" }}</td>
-<td>{{ r[9] }}<br><a href="{{ r[10] }}" rel="noopener" target="_blank">{{ r[11]|truncate(90) }}</a></td>
-<td>{{ r[12] }} ({{ "%.2f"|format(r[13] or 0) }}), score {{ "%.2f"|format(r[14] or 0) }}</td></tr>
-{% endfor %}
-</table></div>
-{% else %}<p class="note">No trades yet.</p>{% endif %}
+<div class="kpis" style="--n: 4">
+  <div class="kpi lead"><div class="label">Portfolio value</div><div class="value">{{ st.equity|usd }}</div>
+    <div class="sub">{{ st.ret|pct }} since Mon 14 Dec</div></div>
+  <div class="kpi"><div class="label">Cash</div><div class="value">{{ st.cash|usd }}</div>
+    <div class="sub">Reserve kept: {{ settings.cash_reserve_pct }}%</div></div>
+  <div class="kpi"><div class="label">Ideas judged</div><div class="value">{{ rejected_total + trades|length }}</div>
+    <div class="sub">{{ trades|length }} bought, {{ rejected_total }} not traded</div></div>
+  <div class="kpi"><div class="label">Completed trades</div><div class="value">{{ st.completed }}<span class="unit"> of 20</span></div>
+    <div class="sub">The pilot's target</div></div>
+</div>
 
-<h2>Cost per day</h2>
-{% if costs %}
-<table><tr><th>Day (IST)</th><th>LLM</th><th>Hosting</th><th>Total</th></tr>
-{% for d, llm, host, tot in costs %}<tr><td>{{ d }}</td><td class="n">${{ "%.4f"|format(llm) }}</td><td class="n">${{ "%.2f"|format(host) }}</td><td class="n">${{ "%.4f"|format(tot) }}</td></tr>{% endfor %}
-</table>
-{% else %}<p class="note">No model calls yet. Hosting is on a free tier.</p>{% endif %}
+<div class="grid">
+  <section class="panel c12">
+    <div class="panel-head">
+      <div><h2>The pilot week</h2><p>Each trade from its buy to its sale or sell-by time</p></div>
+      <div class="legend hide-phone"><span><i class="k-open"></i>Held</span><span><i class="k-plan"></i>Until sell-by</span><span><i class="k-closed"></i>Sold</span><span><i class="k-now"></i>Now</span></div>
+    </div>
+    <div class="week-wrap">{{ week|safe }}</div>
+    {% if 'class="bar' not in week %}<div class="empty">No trades yet. Each buy appears here with its sell-by time.</div>{% endif %}
+  </section>
+</div>
 
-<h2>Source trust</h2>
-{% if sources %}
-<table><tr><th>Source</th><th>Wins</th><th>Losses</th><th>Trust</th></tr>
-{% for k, w, l, tr in sources %}<tr><td>{{ k }}</td><td class="n">{{ w }}</td><td class="n">{{ l }}</td><td class="n">{{ "%.2f"|format(tr) }}</td></tr>{% endfor %}
-</table>
-{% else %}<p class="note">No closed trades yet; every source starts at trust 0.60 = (wins + 3) / (wins + losses + 5).</p>{% endif %}
+<div class="grid">
+  <section class="panel c12" id="trades">
+    <div class="panel-head"><div><h2>Every trade</h2><p>Open first; each with the news it came from and why it was bought</p></div>
+      <span class="meta">{{ trades|length }} trade{{ '' if trades|length == 1 else 's' }}</span></div>
+    {% if trades %}
+    <table>
+      <tr><th>Stock</th><th>Why, and the news</th><th class="num hide-small">Qty</th><th class="num hide-phone">Bought</th>
+        <th class="num hide-phone">Sold</th><th class="num">Profit or loss</th><th class="num hide-phone">Sells by / sold</th></tr>
+      {% for r in trades %}
+      <tr>
+        <td class="tk">{{ r[2] }}<span class="sub2">{{ 'Open' if not r[1] else (r[7] or 'Sold') }}</span></td>
+        <td class="grow">{{ r[9] }}<a class="sub2 clip" href="{{ r[10] }}" rel="noopener" target="_blank">{{ r[11] }}</a>
+          <span class="sub2">{{ r[12] }} · trust {{ "%.2f"|format(r[13] or 0) }} · score {{ "%.2f"|format(r[14] or 0) }}</span></td>
+        <td class="num hide-small">{{ r[3] }}</td>
+        <td class="num hide-phone">{{ "%.2f"|format(r[4]) if r[4] is not none else '–' }}</td>
+        <td class="num hide-phone">{{ "%.2f"|format(r[5]) if r[5] is not none else '–' }}</td>
+        <td class="num {{ ('up' if r[6] > 0 else ('down' if r[6] < 0 else '')) if r[1] else '' }}">{{ r[6]|usd_signed if r[1] else '–' }}</td>
+        <td class="num meta hide-phone">{{ (r[1] or r[8])|et }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}<div class="empty">No trades yet. A buy needs positive news scoring at least {{ settings.min_score }}, inside 09:45–15:00 ET.</div>{% endif %}
+  </section>
+</div>
 
-<h2>Conditions (newest first)</h2>
-<div class="scroll"><table><tr><th>Version</th><th>When</th><th>Change</th><th>From email</th><th>Standing note</th></tr>
-{% for v in versions %}<tr><td class="n">{{ v[0] }}</td><td>{{ v[1]|t }}</td><td>{{ v[2] }}</td><td>{{ v[6] or "" }}</td><td>{{ v[3] }}</td></tr>{% endfor %}
-</table></div>
+<div class="grid">
+  <section class="panel c7" id="ideas">
+    <div class="panel-head"><div><h2>Ideas not traded</h2><p>The latest 12 of {{ rejected_total }}, with the reason</p></div></div>
+    {% if reasons %}
+    <div class="reasons">
+      {% set top = reasons[0][1] %}
+      {% for why, n in reasons[:4] %}<div class="reason"><span>{{ why }}</span><span class="num">{{ n }}</span>
+        <div class="track"><span style="width: {{ (n / top * 100)|round(1) }}%"></span></div></div>{% endfor %}
+    </div>
+    <table>
+      <tr><th>Stock</th><th>News and reason</th><th class="num">Score</th></tr>
+      {% for at, tk, score, why, url, headline in rejected %}
+      <tr><td class="tk">{{ tk or '–' }}</td>
+        <td class="grow"><a class="clip" href="{{ url }}" rel="noopener" target="_blank">{{ headline }}</a><span class="sub2">{{ why }} · {{ at|et }}</span></td>
+        <td class="num">{{ "%.2f"|format(score) if score is not none else '–' }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<div class="empty">No ideas judged yet.</div>{% endif %}
+  </section>
 
-<h2>Emails received</h2>
-{% if emails %}
-<table><tr><th>When</th><th>From</th><th>Subject</th><th>Action</th></tr>
-{% for e in emails %}<tr><td>{{ e[0]|t }}</td><td>{{ e[1] }}</td><td>{{ e[2] }}</td><td>{{ e[3] }}</td></tr>{% endfor %}
-</table>
-{% else %}<p class="note">None yet.</p>{% endif %}
+  <div class="c5" style="display: grid; gap: var(--gap)">
+    <section class="panel">
+      <div class="panel-head"><div><h2>Conditions in force</h2><p>Version {{ versions[0][0] if versions else 1 }}; change them by email</p></div></div>
+      <div class="well">
+        <div class="kv"><span>Position cap</span><span>{{ settings.position_cap_pct }}%</span></div>
+        <div class="kv"><span>Size of each buy</span><span>{{ settings.entry_size_pct }}%</span></div>
+        <div class="kv"><span>Cash reserve</span><span>{{ settings.cash_reserve_pct }}%</span></div>
+        <div class="kv"><span>Hold</span><span>{{ settings.hold_days }} trading days</span></div>
+        <div class="kv"><span>Stop loss / take profit</span><span>{{ settings.stop_loss_pct }}% / {{ settings.take_profit_pct }}%</span></div>
+        <div class="kv"><span>Minimum score</span><span>{{ settings.min_score }}</span></div>
+        <div class="kv"><span>New trades per day</span><span>{{ settings.max_new_trades_per_day }}</span></div>
+        <div class="kv"><span>Daily loss halt</span><span>{{ settings.daily_loss_halt_pct }}%</span></div>
+        <div class="kv"><span>Excluded</span><span>{{ (settings.excluded_tickers + settings.excluded_sectors)|join(', ') or 'None' }}</span></div>
+        <div class="kv"><span>Buying</span><span>{{ 'Paused' if settings.entries_paused else 'On' }}</span></div>
+        <div class="kv"><span>Report</span><span>{{ settings.report_time_ist }} IST</span></div>
+      </div>
+      <p class="meta" style="margin: 12px 0 0">Standing note: {{ note or 'none' }}</p>
+      {% if versions|length > 1 %}
+      <table style="margin-top: 12px">
+        <tr><th>Version</th><th>Change</th><th class="num">When</th></tr>
+        {% for v in versions[:5] %}<tr><td class="num" style="text-align:left">{{ v[0] }}</td><td>{{ v[2] }}{% if v[6] %}<span class="sub2">From “{{ v[6] }}”</span>{% endif %}</td><td class="num meta">{{ v[1]|t }}</td></tr>{% endfor %}
+      </table>
+      {% endif %}
+    </section>
+    <section class="panel">
+      <div class="panel-head"><div><h2>Emails received</h2><p>Only squad_1 can change conditions; others are logged, never answered</p></div>
+        <span class="meta">{{ emails_total }}</span></div>
+      {% if emails %}
+      <table>
+        {% for at, frm, subj, action in emails %}<tr><td class="grow"><span class="clip">{{ subj }}</span><span class="sub2">{{ frm }} · {{ at|t }}</span></td>
+          <td class="num"><span class="pill {{ 'ok' if action and action.startswith('applied') else ('bad' if action == 'auth_failed' else 'neutral') }}">{{ {'logged_other_sender': 'Logged', 'applied': 'Applied', 'auth_failed': 'Failed check', 'answered': 'Answered', 'nothing_to_apply': 'Nothing to apply', 'ignored': 'Ignored', 'duplicate': 'Duplicate'}.get(action, action) }}</span></td></tr>{% endfor %}
+      </table>
+      {% else %}<div class="empty">No emails yet.</div>{% endif %}
+    </section>
+  </div>
+</div>
 
-<h2>Ideas not traded (latest 100)</h2>
-{% if rejected %}
-<div class="scroll"><table><tr><th>When</th><th>Stock</th><th>Score</th><th>Why not</th><th>News</th></tr>
-{% for r in rejected %}<tr><td>{{ r[0]|t }}</td><td>{{ r[1] or "" }}</td><td class="n">{{ "%.2f"|format(r[2]) if r[2] is not none else "" }}</td><td>{{ r[3] }}</td><td><a href="{{ r[4] }}" rel="noopener" target="_blank">{{ r[5]|truncate(80) }}</a></td></tr>{% endfor %}
-</table></div>
-{% else %}<p class="note">None yet.</p>{% endif %}
+<div class="grid">
+  <section class="panel c6">
+    <div class="panel-head"><div><h2>Cost per day</h2><p>Model calls plus hosting, by IST day</p></div></div>
+    {% if costs %}
+    <table>
+      <tr><th>Day (IST)</th><th class="num">Model</th><th class="num">Hosting</th><th class="num">Total</th></tr>
+      {% for d, llm, host, tot in costs %}<tr><td>{{ d.strftime('%a %d %b') }}</td><td class="num">${{ "%.4f"|format(llm) }}</td><td class="num">${{ "%.2f"|format(host) }}</td><td class="num">${{ "%.4f"|format(tot) }}</td></tr>{% endfor %}
+    </table>
+    {% else %}<div class="empty">No model calls yet. Hosting is on a free tier.</div>{% endif %}
+  </section>
+  <section class="panel c6">
+    <div class="panel-head"><div><h2>Source trust</h2><p>(wins + 3) / (wins + losses + 5); every source starts at 0.60</p></div></div>
+    {% if sources %}
+    <table>
+      <tr><th>Source</th><th class="num">Wins</th><th class="num">Losses</th><th class="num">Trust</th></tr>
+      {% for k, w, l, tr in sources %}<tr><td>{{ k }}</td><td class="num">{{ w }}</td><td class="num">{{ l }}</td><td class="num">{{ "%.2f"|format(tr) }}</td></tr>{% endfor %}
+    </table>
+    {% else %}<div class="empty">No closed trades yet, so every source is still at 0.60.</div>{% endif %}
+  </section>
+</div>
 {% endblock %}

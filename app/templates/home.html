@@ -1,16 +1,66 @@
 {% extends "base.html" %}
+{% block crumb %}Overview{% endblock %}
 {% block body %}
-<h1>News-driven paper-trading pilot</h1>
-<p class="note">$100,000 of paper money, 14–18 December 2026. Every trade comes from one public news item, has a written reason, and is sold within three trading days.</p>
-<div class="tiles">
-  <div class="tile"><div class="k">Portfolio</div><div class="v">{{ st.equity|usd }}</div></div>
-  <div class="tile"><div class="k">Return</div><div class="v {{ 'up' if st.ret >= 0 else 'down' }}">{{ st.ret|pct }}</div></div>
-  <div class="tile"><div class="k">Completed trades</div><div class="v">{{ st.completed }} / 20</div></div>
+<div class="title-row">
+  <div>
+    <h1>Pilot overview</h1>
+    <p class="finding">{{ finding }}</p>
+  </div>
 </div>
-<h2>Views</h2>
-<ul>
-  <li><a href="/karthik">Karthik</a>: every trade, its reason and news link, rejected ideas, conditions, emails and daily cost.</li>
-  <li><a href="/family/1">Family 1</a>: one family's share of the portfolio (representative family view).</li>
-  <li><a href="/summary">Mr Anand</a>: how the portfolio is doing overall.</li>
-</ul>
+
+<div class="kpis" style="--n: 4">
+  <div class="kpi lead"><div class="label">Portfolio value</div><div class="value">{{ st.equity|usd }}</div>
+    <div class="sub">Started at $100,000.00</div></div>
+  <div class="kpi"><div class="label">Return</div>
+    <div class="value {{ 'up' if st.ret > 0 else ('down' if st.ret < 0 else '') }}">{{ st.ret|pct }}</div>
+    <div class="sub">Since Mon 14 Dec</div></div>
+  <div class="kpi"><div class="label">Cash</div><div class="value">{{ st.cash|usd }}</div>
+    <div class="sub">{{ st.positions|length }} position{{ '' if st.positions|length == 1 else 's' }} held</div></div>
+  <div class="kpi"><div class="label">Completed trades</div><div class="value">{{ st.completed }}<span class="unit"> of 20</span></div>
+    <div class="sub">The pilot's target</div></div>
+</div>
+
+<div class="grid eq">
+  <section class="panel c8">
+    <div class="panel-head"><div><h2>Portfolio value</h2><p>Every five minutes; dashed line is the $100,000 start</p></div></div>
+    {{ st.curve|safe }}
+    {% if st.points|length < 2 %}<div class="empty">The line starts after the second check.</div>{% endif %}
+  </section>
+  <section class="panel c4 stretch">
+    <div class="panel-head"><h2>Rules</h2><a class="meta" href="/summary">Summary</a></div>
+    <div class="rules">
+      {% for r in rules %}<div class="rule"><div><b>{{ r.name }}</b><span class="sub2">{{ r.value }}</span></div>
+        <span class="pill {{ 'ok' if r.ok else 'bad' }}">{{ 'Held' if r.ok else 'Broken' }}</span></div>{% endfor %}
+    </div>
+  </section>
+</div>
+
+<div class="grid">
+  <section class="panel c12">
+    <div class="panel-head">
+      <div><h2>The pilot week</h2><p>Each trade from its buy to its sale; nothing is held past three trading days</p></div>
+      <div class="legend hide-phone"><span><i class="k-open"></i>Held</span><span><i class="k-plan"></i>Until sell-by</span><span><i class="k-closed"></i>Sold</span><span><i class="k-now"></i>Now</span></div>
+    </div>
+    <div class="week-wrap">{{ week|safe }}</div>
+    {% if 'class="bar' not in week %}<div class="empty">No trades yet. Each buy appears here with its sell-by time.</div>{% endif %}
+  </section>
+</div>
+
+<div class="grid">
+  <section class="panel c12">
+    <div class="panel-head"><div><h2>Latest ideas</h2><p>{{ ideas_total }} news item{{ '' if ideas_total == 1 else 's' }} judged so far</p></div>
+      <a class="meta" href="/karthik#ideas">View all</a></div>
+    {% if ideas %}
+    <table>
+      <tr><th>Stock</th><th>News</th><th class="hide-phone">Decision</th><th class="num">When</th></tr>
+      {% for at, tk, decision, why, url, headline in ideas %}
+      <tr><td class="tk">{{ tk or '–' }}</td>
+        <td class="grow"><a class="clip" href="{{ url }}" rel="noopener" target="_blank">{{ headline }}</a><span class="sub2">{{ why or 'Waiting for the entry window' }}</span></td>
+        <td class="hide-phone"><span class="pill {{ 'ok' if decision == 'entered' else ('neutral') }}">{{ {'entered': 'Bought', 'rejected': 'Not traded', 'pending': 'Waiting'}[decision] }}</span></td>
+        <td class="num meta">{{ at|et }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<div class="empty">No news judged yet. The system reads Alpaca news and SEC 8-K filings every five minutes.</div>{% endif %}
+  </section>
+</div>
 {% endblock %}

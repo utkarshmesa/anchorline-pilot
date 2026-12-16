@@ -1,8 +1,8 @@
-"""FastAPI app: read-only dashboard (3 views), POST /api/tick (bearer secret), /health.
+"""FastAPI app: read-only dashboard (4 views), POST /api/tick (bearer secret), /health.
 The web process never calls the broker: live positions come from the tick's latest snapshot row."""
 import hmac
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -10,7 +10,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 
-from app import db
+from app import charts, db
+from app.config import DEFAULT_PILOT_END, DEFAULT_PILOT_START
 from app.learning import trust
 
 app = FastAPI(title="Anchorline pilot", docs_url=None, redoc_url=None, openapi_url=None)
@@ -26,8 +27,11 @@ def _t(t):
 
 
 templates.env.filters["t"] = _t
-templates.env.filters["usd"] = lambda v: f"${float(v or 0):,.2f}"
-templates.env.filters["pct"] = lambda v: f"{float(v or 0):+.2f}%"
+templates.env.filters["usd"] = lambda v: charts.money(float(v or 0))
+templates.env.filters["usd_signed"] = lambda v: charts.money(float(v or 0), sign=True)
+templates.env.filters["pct"] = lambda v: f"{float(v or 0):+.2f}%".replace("-", "\u2212")
+templates.env.filters["ist"] = lambda t: f"{t.astimezone(IST):%H:%M} IST"
+templates.env.filters["et"] = lambda t: f"{t.astimezone(ET):%a %H:%M} ET" if t else "\u2013"
 
 
 def _authorised(request: Request) -> bool:
@@ -56,76 +60,112 @@ def _q(conn, sql, args=()):
     return conn.execute(sql, args).fetchall()
 
 
+def _days() -> list[date]:
+    d0 = date.fromisoformat(os.environ.get("PILOT_START") or DEFAULT_PILOT_START)
+    d1 = date.fromisoformat(os.environ.get("PILOT_END") or DEFAULT_PILOT_END)
+    return [d0 + timedelta(days=i) for i in range((d1 - d0).days + 1) if (d0 + timedelta(days=i)).weekday() < 5]
+
+
 def _state(conn) -> dict:
     snap = conn.execute("select at, equity, cash, positions from equity order by at desc limit 1").fetchone()
     at, equity, cash, positions = snap if snap else (None, START, START, {})
     equity, cash = float(equity), float(cash)
     last_tick = conn.execute("select max(at) from ticks where ok").fetchone()[0]
-    curve = [(a, float(e)) for a, e in _q(conn, "select at, equity from equity order by at")]
+    points = [(a, float(e)) for a, e in _q(conn, "select at, equity from equity order by at")]
     done = _q(conn, "select ticker, pnl from trades where closed_at is not null and exit_reason <> 'entry not filled'")
     return {"snap_at": at, "equity": equity, "cash": cash, "positions": positions or {}, "last_tick": last_tick,
-            "ret": (equity / START - 1) * 100, "curve": _svg(curve), "completed": len(done), "done": done}
+            "ret": (equity / START - 1) * 100, "points": points, "curve": _pair(charts.equity_chart(points, START),
+            charts.equity_chart(points, START, width=360, height=200)),
+            "completed": len(done), "done": done, "now": datetime.now(timezone.utc)}
 
 
-def _svg(points, w=640, h=140) -> str:
-    if len(points) < 2:
-        return ""
-    vals = [v for _, v in points]
-    lo, hi = min(vals), max(vals)
-    span = (hi - lo) or 1
-    xy = " ".join(f"{i * w / (len(vals) - 1):.1f},{h - (v - lo) / span * (h - 10) - 5:.1f}" for i, v in enumerate(vals))
-    return (f'<svg viewBox="0 0 {w} {h}" class="chart" role="img" aria-label="Equity curve">'
-            f'<polyline fill="none" stroke="currentColor" stroke-width="2" points="{xy}"/></svg>')
+def _finding(conn, st) -> str:
+    rows = _q(conn, "select ticker, due_at from trades where closed_at is null order by due_at")
+    open_rows = [{"ticker": t, "due": d, "value": float(st["positions"].get(t, {}).get("value", 0))} for t, d in rows]
+    ideas = conn.execute("select count(*) from signals").fetchone()[0]
+    reasons = _q(conn, "select decision_reason, count(*) from signals where decision='rejected' "
+                       "group by 1 order by 2 desc, 1 limit 1")
+    return charts.finding(open_rows, ideas, reasons, st["completed"])
 
 
-def _rules(conn, st, settings) -> list[str]:
-    broken = []
+def _week(conn, st) -> str:
+    rows = _q(conn, "select ticker, opened_at, coalesce(closed_at, due_at), closed_at is not null, pnl from trades "
+                    "where coalesce(exit_reason, '') <> 'entry not filled' order by opened_at")
+    data = [{"ticker": t, "start": o, "end": e, "closed": c, "pnl": float(p) if c else None} for t, o, e, c, p in rows]
+    return (f'<div class="lg">{charts.week_chart(_days(), data, st["now"])}</div>'
+            f'<div class="md">{charts.week_chart(_days(), data, st["now"], width=680)}</div>'
+            f'<div class="sm">{charts.week_chart(_days(), data, st["now"], width=360, compact=True)}</div>')
+
+
+def _pair(wide: str, narrow: str) -> str:
+    """Server-drawn SVG cannot reflow, so the phone gets its own drawing at its own size."""
+    return f'<div class="lg">{wide}</div><div class="sm">{narrow}</div>'
+
+
+def _rules(conn, st, settings) -> list[dict]:
     cap = float(settings["position_cap_pct"])
-    for t, p in st["positions"].items():
-        share = float(p["value"]) / st["equity"] * 100 if st["equity"] else 0
-        if share > cap:
-            broken.append(f"{t} is {share:.1f}% of the portfolio (cap {cap:g}%; the 10% rule). It is trimmed on the next tick.")
-    if st["cash"] < 0:
-        broken.append(f"Cash is negative ({st['cash']:,.2f}).")
-    late = _q(conn, "select ticker from trades where closed_at is null and due_at < %s",
-              [datetime.now(timezone.utc) - timedelta(minutes=30)])
-    if late:
-        broken.append("Open past their sell time: " + ", ".join(r[0] for r in late) + ".")
-    return broken
+    shares = {t: float(p["value"]) / st["equity"] * 100 for t, p in st["positions"].items() if st["equity"]}
+    big = max(shares.items(), key=lambda kv: kv[1]) if shares else None
+    over = [f"{t} is {v:.1f}% of the portfolio (cap {cap:g}%; the 10% rule). It is trimmed on the next tick."
+            for t, v in shares.items() if v > cap]
+    low = conn.execute("select min(cash) from equity").fetchone()[0]
+    low = float(low) if low is not None else st["cash"]
+    late = [r[0] for r in _q(conn, "select ticker from trades where closed_at is null and due_at < %s",
+                             [st["now"] - timedelta(minutes=30)])]
+    return [
+        {"name": f"No stock above {cap:g}% of the portfolio", "ok": not over,
+         "value": "; ".join(over) if over else (f"Largest: {big[0]} at {big[1]:.1f}%" if big else "No positions held")},
+        {"name": "Cash never below zero", "ok": low >= 0, "value": f"Lowest cash {charts.money(low)}"},
+        {"name": "Every position sold by its sell-by time", "ok": not late,
+         "value": ("Open past their sell time: " + ", ".join(late)) if late else "None overdue"},
+    ]
 
 
 def _render(request, template, **ctx):
+    ctx.setdefault("mail", os.environ.get("MAIL_ADDRESS", ""))
     return templates.TemplateResponse(request, template, ctx)
 
 
 @app.get("/")
 def home(request: Request):
     with db.connect() as conn:
-        return _render(request, "home.html", st=_state(conn))
+        st = _state(conn)
+        _, settings, _ = db.active_settings(conn)
+        ideas = _q(conn, "select s.created_at, s.ticker, s.decision, s.decision_reason, n.url, n.headline "
+                         "from signals s join news n on n.id = s.news_id order by s.created_at desc, s.id desc limit 6")
+        total = conn.execute("select count(*) from signals").fetchone()[0]
+        return _render(request, "home.html", active="home", st=st, finding=_finding(conn, st), week=_week(conn, st),
+                       rules=_rules(conn, st, settings), ideas=ideas, ideas_total=total)
 
 
 @app.get("/karthik")
 def karthik(request: Request):
     with db.connect() as conn:
         st = _state(conn)
+        _, settings, note = db.active_settings(conn)
         trades = _q(conn, """
             select t.opened_at, t.closed_at, t.ticker, t.qty, t.entry_px, t.exit_px, t.pnl, t.exit_reason, t.due_at,
                    s.reason, n.url, n.headline, s.source_key, s.trust, s.score
             from trades t join signals s on s.id = t.signal_id join news n on n.id = s.news_id
-            order by t.opened_at desc""")
+            order by t.closed_at is not null, t.opened_at desc""")
         rejected = _q(conn, """
             select s.created_at, s.ticker, s.score, s.decision_reason, n.url, n.headline
             from signals s join news n on n.id = s.news_id where s.decision = 'rejected'
-            order by s.created_at desc limit 100""")
+            order by s.created_at desc, s.id desc limit 12""")
+        reasons = _q(conn, "select decision_reason, count(*) from signals where decision='rejected' "
+                           "group by 1 order by 2 desc, 1")
         versions = _q(conn, "select c.id, c.created_at, c.note, c.standing_note, c.settings, e.from_addr, e.subject "
                             "from config_versions c left join emails e on e.message_id = c.email_id order by c.id desc")
-        emails = _q(conn, "select received_at, from_addr, subject, action from emails order by received_at desc limit 50")
+        emails = _q(conn, "select received_at, from_addr, subject, action from emails order by received_at desc limit 8")
+        emails_total = conn.execute("select count(*) from emails").fetchone()[0]
         host = float(os.environ.get("HOSTING_USD_PER_DAY", "0") or 0)
         costs = [(d, float(u), host, float(u) + host) for d, u in _q(conn, """
             select (at at time zone 'Asia/Kolkata')::date d, sum(usd) from costs group by 1 order by 1 desc""")]
         sources = [(k, w, lo, trust(w, lo)) for k, w, lo in _q(conn, "select key, wins, losses from sources order by key")]
-        return _render(request, "karthik.html", st=st, trades=trades, rejected=rejected, versions=versions,
-                       emails=emails, costs=costs, sources=sources)
+        return _render(request, "karthik.html", active="karthik", st=st, finding=_finding(conn, st),
+                       week=_week(conn, st), trades=trades, rejected=rejected, reasons=reasons,
+                       rejected_total=sum(c for _, c in reasons), versions=versions, settings=settings,
+                       note=note, emails=emails, emails_total=emails_total, costs=costs, sources=sources)
 
 
 @app.get("/family/{fid}")
@@ -137,8 +177,12 @@ def family(request: Request, fid: int):
         st = _state(conn)
         share = float(row[2]) / 100
         holdings = [(t, int(p["qty"]) * share, float(p["value"]) * share) for t, p in sorted(st["positions"].items())]
-        return _render(request, "family.html", st=st, name=row[1], share_pct=float(row[2]), value=st["equity"] * share,
-                       start=START * share, holdings=holdings)
+        pts = [(a, v * share) for a, v in st["points"]]
+        curve = _pair(charts.equity_chart(pts, START * share), charts.equity_chart(pts, START * share, 360, 200))
+        fams = _q(conn, "select id, name from families order by id")
+        return _render(request, "family.html", active="family", st=st, fid=fid, name=row[1],
+                       share_pct=float(row[2]), value=st["equity"] * share, start=START * share,
+                       holdings=holdings, curve=curve, families=fams)
 
 
 @app.get("/summary")
@@ -147,8 +191,10 @@ def summary(request: Request):
         st = _state(conn)
         _, settings, _ = db.active_settings(conn)
         pnl = sorted(st["done"], key=lambda r: float(r[1] or 0))
-        return _render(request, "summary.html", st=st, broken=_rules(conn, st, settings),
-                       best=pnl[-1] if pnl else None, worst=pnl[0] if pnl else None)
+        rules = _rules(conn, st, settings)
+        return _render(request, "summary.html", active="summary", st=st, finding=_finding(conn, st), rules=rules,
+                       all_ok=all(r["ok"] for r in rules), best=pnl[-1] if pnl else None,
+                       worst=pnl[0] if pnl else None)
 
 
 @app.get("/health")

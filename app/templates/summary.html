@@ -1,22 +1,52 @@
 {% extends "base.html" %}
 {% block title %}Summary – Anchorline pilot{% endblock %}
+{% block crumb %}Summary{% endblock %}
 {% block body %}
-<h1>Portfolio summary</h1>
-<div class="tiles">
-  <div class="tile"><div class="k">Portfolio value</div><div class="v">{{ st.equity|usd }}</div></div>
-  <div class="tile"><div class="k">Return vs $100,000</div><div class="v {{ 'up' if st.ret >= 0 else 'down' }}">{{ st.ret|pct }}</div></div>
-  <div class="tile"><div class="k">Cash</div><div class="v">{{ st.cash|usd }}</div></div>
-  <div class="tile"><div class="k">Completed trades</div><div class="v">{{ st.completed }} / 20</div></div>
+<div class="title-row">
+  <div>
+    <h1>Pilot summary</h1>
+    <p class="finding">{% if all_ok %}All rules held. {% else %}A rule needs attention. {% endif %}<span class="why">{{ finding }} Paper account only, long only, no margin, a news link on every buy.</span></p>
+  </div>
 </div>
-{{ st.curve|safe }}
-<h2>Rules</h2>
-{% if broken %}
-<div class="bad"><b>Attention:</b><ul>{% for b in broken %}<li>{{ b }}</li>{% endfor %}</ul></div>
-{% else %}
-<div class="ok">All rules held: no stock above the position cap, cash never below zero, no position held past its sell time.</div>
-{% endif %}
-<h2>Best and worst completed trade</h2>
-{% if best %}
-<p>Best: <b>{{ best[0] }}</b> <span class="up">{{ best[1]|usd }}</span> · Worst: <b>{{ worst[0] }}</b> <span class="{{ 'down' if worst[1] < 0 else 'up' }}">{{ worst[1]|usd }}</span></p>
-{% else %}<p class="note">No completed trades yet.</p>{% endif %}
+
+<div class="kpis" style="--n: 4">
+  <div class="kpi lead"><div class="label">Portfolio value</div><div class="value">{{ st.equity|usd }}</div>
+    <div class="sub">Started at $100,000.00</div></div>
+  <div class="kpi"><div class="label">Return</div>
+    <div class="value {{ 'up' if st.ret > 0 else ('down' if st.ret < 0 else '') }}">{{ st.ret|pct }}</div>
+    <div class="sub">vs $100,000 on Mon 14 Dec</div></div>
+  <div class="kpi"><div class="label">Profit or loss</div><div class="value">{{ (st.equity - 100000)|usd_signed }}</div>
+    <div class="sub">Paper money</div></div>
+  <div class="kpi"><div class="label">Completed trades</div><div class="value">{{ st.completed }}<span class="unit"> of 20</span></div>
+    <div class="sub">The pilot's target</div></div>
+</div>
+
+<div class="grid eq">
+  <section class="panel c5 stretch">
+    <div class="panel-head"><h2>Rules check</h2><span class="meta">Every five minutes</span></div>
+    <div class="rules">
+      {% for r in rules %}<div class="rule"><div><b>{{ r.name }}</b><span class="sub2">{{ r.value }}</span></div>
+        <span class="pill {{ 'ok' if r.ok else 'bad' }}">{{ 'Held' if r.ok else 'Broken' }}</span></div>{% endfor %}
+    </div>
+  </section>
+  <section class="panel c7">
+    <div class="panel-head"><div><h2>Portfolio value</h2><p>Dashed line is the $100,000 start</p></div></div>
+    {{ st.curve|safe }}
+    {% if st.points|length < 2 %}<div class="empty">The line starts after the second check.</div>{% endif %}
+  </section>
+</div>
+
+<div class="grid">
+  <section class="panel c12">
+    <div class="panel-head"><div><h2>Best and worst completed trade</h2><p>Profit or loss after the sale</p></div>
+      <a class="meta" href="/karthik">Every trade</a></div>
+    {% if best %}
+    <table>
+      <tr><th></th><th>Stock</th><th class="num">Profit or loss</th></tr>
+      <tr><td>Best</td><td class="tk">{{ best[0] }}</td><td class="num {{ 'up' if best[1] > 0 else '' }}">{{ best[1]|usd_signed }}</td></tr>
+      <tr><td>Worst</td><td class="tk">{{ worst[0] }}</td><td class="num {{ 'down' if worst[1] < 0 else '' }}">{{ worst[1]|usd_signed }}</td></tr>
+    </table>
+    {% else %}<div class="empty">No completed trades yet. A trade counts once it is sold, at most three trading days after the buy.</div>{% endif %}
+  </section>
+</div>
 {% endblock %}

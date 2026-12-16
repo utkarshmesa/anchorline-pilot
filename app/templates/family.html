@@ -1,19 +1,48 @@
 {% extends "base.html" %}
 {% block title %}{{ name }} – Anchorline pilot{% endblock %}
+{% block crumb %}{{ name }}{% endblock %}
 {% block body %}
-<h1>{{ name }}</h1>
-<p class="note">Assumption: the 14 families hold equal shares, so {{ name }} owns {{ "%.2f"|format(share_pct) }}% of the portfolio.</p>
-<div class="tiles">
-  <div class="tile"><div class="k">Your share</div><div class="v">{{ "%.2f"|format(share_pct) }}%</div></div>
-  <div class="tile"><div class="k">Value now</div><div class="v">{{ value|usd }}</div></div>
-  <div class="tile"><div class="k">Value at start</div><div class="v">{{ start|usd }}</div></div>
-  <div class="tile"><div class="k">Profit / loss</div><div class="v {{ 'up' if value >= start else 'down' }}">{{ (value - start)|usd }}</div></div>
+<div class="title-row">
+  <div>
+    <h1>{{ name }}</h1>
+    <p class="finding">Your share is worth {{ value|usd }}, {{ (value - start)|usd_signed }} since the start.
+      <span class="why">The 14 families hold equal shares, so {{ name }} owns {{ "%.2f"|format(share_pct) }}% of the pilot.</span></p>
+  </div>
 </div>
-{{ st.curve|safe }}
-<h2>Your share of each holding</h2>
-{% if holdings %}
-<div class="scroll"><table><tr><th>Stock</th><th>Shares (your part)</th><th>Value (your part)</th></tr>
-{% for t, q, v in holdings %}<tr><td>{{ t }}</td><td class="n">{{ "%.2f"|format(q) }}</td><td class="n">{{ v|usd }}</td></tr>{% endfor %}
-</table></div>
-{% else %}<p class="note">No open positions right now: the money is in cash.</p>{% endif %}
+
+<div class="kpis" style="--n: 3">
+  <div class="kpi lead"><div class="label">Your share now</div><div class="value">{{ value|usd }}</div>
+    <div class="sub">{{ "%.2f"|format(share_pct) }}% of {{ st.equity|usd }}</div></div>
+  <div class="kpi"><div class="label">At the start</div><div class="value">{{ start|usd }}</div>
+    <div class="sub">Mon 14 Dec</div></div>
+  <div class="kpi"><div class="label">Profit or loss</div>
+    <div class="value {{ 'up' if value > start + 0.005 else ('down' if value < start - 0.005 else '') }}">{{ (value - start)|usd_signed }}</div>
+    <div class="sub">{{ st.ret|pct }}</div></div>
+</div>
+
+<div class="grid eq">
+  <section class="panel c8">
+    <div class="panel-head"><div><h2>Your share over time</h2><p>Dashed line is your {{ start|usd }} start</p></div></div>
+    {{ curve|safe }}
+    {% if st.points|length < 2 %}<div class="empty">The line starts after the second check.</div>{% endif %}
+  </section>
+  <section class="panel c4 stretch">
+    <div class="panel-head"><h2>Your part of each holding</h2></div>
+    {% if holdings %}
+    <table>
+      <tr><th>Stock</th><th class="num">Shares</th><th class="num">Value</th></tr>
+      {% for t, q, v in holdings %}<tr><td class="tk">{{ t }}</td><td class="num">{{ "%.2f"|format(q) }}</td><td class="num">{{ v|usd }}</td></tr>{% endfor %}
+      <tr><td>Cash</td><td class="num">–</td><td class="num">{{ (st.cash * share_pct / 100)|usd }}</td></tr>
+    </table>
+    {% else %}
+    <div class="well"><div class="kv"><span>Cash</span><span>{{ (st.cash * share_pct / 100)|usd }}</span></div>
+      <div class="kv"><span>Stocks</span><span>$0.00</span></div></div>
+    <p class="meta">Nothing is bought yet, so your share is all cash.</p>
+    {% endif %}
+    <div class="foot">
+      <div class="meta">Other families</div>
+      <div class="switch">{% for i, n in families %}<a href="/family/{{ i }}"{% if i == fid %} aria-current="page"{% endif %} aria-label="{{ n }}">{{ i }}</a>{% endfor %}</div>
+    </div>
+  </section>
+</div>
 {% endblock %}
