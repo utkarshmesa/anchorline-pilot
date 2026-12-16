@@ -74,9 +74,11 @@ def mark_seen(conn_imap, uid: bytes) -> None:
     conn_imap.uid("store", uid, "+FLAGS", "(\\Seen)")
 
 
-def smtp_send(to: str, subject: str, body: str) -> None:
+def smtp_send(to: str, subject: str, body: str, cc: str | None = None) -> None:
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = os.environ["MAIL_ADDRESS"], to, subject
+    if cc:
+        msg["Cc"] = cc
     msg.set_content(body)
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=10) as s:
         s.login(os.environ["MAIL_ADDRESS"], os.environ["MAIL_APP_PASSWORD"])
