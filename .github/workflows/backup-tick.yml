@@ -1,0 +1,15 @@
+name: backup-tick
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Call /api/tick
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          TICK_URL: ${{ secrets.TICK_URL }}
+        run: curl -fsS --max-time 60 -X POST -H "Authorization: Bearer $CRON_SECRET" "$TICK_URL"
