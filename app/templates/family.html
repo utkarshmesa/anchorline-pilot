@@ -31,7 +31,7 @@
     {% if holdings %}
     <table>
       <tr><th>Stock</th><th class="num">Shares</th><th class="num">Value</th></tr>
-      {% for t, q, v in holdings %}<tr><td class="tk">{{ t }}</td><td class="num">{{ "%.2f"|format(q) }}</td><td class="num">{{ v|usd }}</td></tr>{% endfor %}
+      {% for t, q, v in holdings %}<tr><td class="tk"><b class="bul" style="--c:{{ t|tcolour }}">{{ t }}</b></td><td class="num">{{ "%.2f"|format(q) }}</td><td class="num">{{ v|usd }}</td></tr>{% endfor %}
       <tr><td>Cash</td><td class="num">–</td><td class="num">{{ (st.cash * share_pct / 100)|usd }}</td></tr>
     </table>
     {% else %}

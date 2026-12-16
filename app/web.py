@@ -27,6 +27,8 @@ def _t(t):
 
 
 templates.env.filters["t"] = _t
+templates.env.filters["tcolour"] = charts.ticker_colour
+templates.env.filters["words"] = lambda v: str(v or "").replace("_", " ").capitalize()
 templates.env.filters["usd"] = lambda v: charts.money(float(v or 0))
 templates.env.filters["usd_signed"] = lambda v: charts.money(float(v or 0), sign=True)
 templates.env.filters["pct"] = lambda v: f"{float(v or 0):+.2f}%".replace("-", "\u2212")
@@ -89,9 +91,11 @@ def _finding(conn, st) -> str:
 
 
 def _week(conn, st) -> str:
-    rows = _q(conn, "select ticker, opened_at, coalesce(closed_at, due_at), closed_at is not null, pnl from trades "
+    rows = _q(conn, "select ticker, opened_at, coalesce(closed_at, due_at), closed_at is not null, pnl, "
+                    "qty * coalesce(entry_px, 0) from trades "
                     "where coalesce(exit_reason, '') <> 'entry not filled' order by opened_at")
-    data = [{"ticker": t, "start": o, "end": e, "closed": c, "pnl": float(p) if c else None} for t, o, e, c, p in rows]
+    data = [{"ticker": t, "start": o, "end": e, "closed": c, "pnl": float(p) if c else None, "value": float(v or 0)}
+            for t, o, e, c, p, v in rows]
     return (f'<div class="lg">{charts.week_chart(_days(), data, st["now"])}</div>'
             f'<div class="md">{charts.week_chart(_days(), data, st["now"], width=680)}</div>'
             f'<div class="sm">{charts.week_chart(_days(), data, st["now"], width=360, compact=True)}</div>')
@@ -112,12 +116,17 @@ def _rules(conn, st, settings) -> list[dict]:
     low = float(low) if low is not None else st["cash"]
     late = [r[0] for r in _q(conn, "select ticker from trades where closed_at is null and due_at < %s",
                              [st["now"] - timedelta(minutes=30)])]
+    buys, linked = conn.execute(
+        "select count(*), count(n.url) filter (where coalesce(n.url, '') <> '') from trades t "
+        "join signals s on s.id = t.signal_id left join news n on n.id = s.news_id").fetchone()
     return [
         {"name": f"No stock above {cap:g}% of the portfolio", "ok": not over,
          "value": "; ".join(over) if over else (f"Largest: {big[0]} at {big[1]:.1f}%" if big else "No positions held")},
         {"name": "Cash never below zero", "ok": low >= 0, "value": f"Lowest cash {charts.money(low)}"},
         {"name": "Every position sold by its sell-by time", "ok": not late,
          "value": ("Open past their sell time: " + ", ".join(late)) if late else "None overdue"},
+        {"name": "A news link on every buy", "ok": linked == buys,
+         "value": f"{linked} of {buys} buys" if buys else "No buys yet"},
     ]
 
 

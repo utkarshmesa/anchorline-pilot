@@ -53,41 +53,68 @@ class Week:
         return self.x0 + self.day_w * (idx + frac)
 
 
+LINE_COLOURS = ("#0039a6", "#00803a", "#8e2a8a", "#00738c", "#c45200", "#6d5a3c")
+
+
+def ticker_colour(ticker: str) -> str:
+    """Each ticker keeps one line colour on every page (white text on it stays at 4.5:1 or better)."""
+    return LINE_COLOURS[sum(map(ord, str(ticker).upper())) % len(LINE_COLOURS)]
+
+
+def bullet(ticker: str, cx: float, cy: float, r: float = 15) -> str:
+    tk = escape(str(ticker))
+    return (f'<circle class="bullet" fill="{ticker_colour(ticker)}" cx="{cx:.1f}" cy="{cy:.1f}" r="{r}"/>'
+            f'<text class="bullet-tk" x="{cx:.1f}" y="{cy + 3.5:.1f}" text-anchor="middle">{tk}</text>')
+
+
 def week_chart(days: list[date], rows: list[dict], now: datetime, width: int = 960,
                compact: bool = False) -> str:
-    """One row per trade: a bar from the buy to the sale (closed) or to now plus a dashed plan to its sell-by."""
-    lane, top, pitch, bar_h = (52, 30, 34, 20) if compact else (84, 30, 34, 20)
-    w = Week(days, lane, width - lane - (8 if compact else 70))
-    h = top + max(len(rows), 1) * pitch + 6
+    """The pilot week as a line map: each trade a coloured line from its buy stop to its sell stop;
+    an open trade runs solid to now, then dashed to a square terminus at its sell-by."""
+    lane, top, pitch = (40, 40, 44) if compact else (56, 44, 48)
+    w = Week(days, lane, width - lane - (10 if compact else 120))
+    h = top + max(len(rows), 1) * pitch - 6
+    vals = [float(r["value"]) for r in rows if r.get("value")]
+    vmax = max(vals) if vals else 0
+
+    def weight(row):  # one fixed ramp: line weight follows position size
+        return round(4 + 6 * float(row["value"]) / vmax, 1) if vmax and row.get("value") else 6
+
     out = [f'<svg class="week" viewBox="0 0 {width} {h}" role="img" aria-label="Trades across the pilot week">']
     for i, d in enumerate(days):
         x = lane + i * w.day_w
-        out.append(f'<line class="day" x1="{x:.1f}" x2="{x:.1f}" y1="0" y2="{h}"/>')
-        out.append(f'<text class="tick" x="{x + w.day_w / 2:.1f}" y="16" text-anchor="middle">{d:%a}{"" if compact else f" {d.day}"}</text>')
+        out.append(f'<line class="day" x1="{x:.1f}" x2="{x:.1f}" y1="24" y2="{h}"/>')
+        out.append(f'<text class="tick" x="{x + 6:.1f}" y="16">{d:%a}{"" if compact else f" {d.day}"}</text>')
     x_end = lane + len(days) * w.day_w
-    out.append(f'<line class="day" x1="{x_end:.1f}" x2="{x_end:.1f}" y1="0" y2="{h}"/>')
-    if days and days[0] <= now.astimezone(ET).date() <= days[-1]:  # under the bars and labels
+    out.append(f'<line class="day" x1="{x_end:.1f}" x2="{x_end:.1f}" y1="24" y2="{h}"/>')
+    if days and days[0] <= now.astimezone(ET).date() <= days[-1]:  # under the lines and labels
         xn = w.x(now)
-        out.append(f'<line class="now" x1="{xn:.1f}" x2="{xn:.1f}" y1="22" y2="{h}"/>')
+        out.append(f'<line class="now" x1="{xn:.1f}" x2="{xn:.1f}" y1="24" y2="{h}"/>')
     for r, row in enumerate(rows):
         y = top + r * pitch
-        tk = escape(str(row["ticker"]))
-        out.append(f'<text class="lane" x="0" y="{y + bar_h - 5}">{tk}</text>')
+        col, sw = ticker_colour(row["ticker"]), weight(row)
+        out.append(bullet(row["ticker"], 17 if compact else 18, y, 16 if compact else 17))
         x1 = w.x(row["start"])
         if row.get("closed"):
             x2 = max(w.x(row["end"]), x1 + 2)
-            out.append(f'<rect class="bar closed" x="{x1:.1f}" y="{y}" width="{x2 - x1:.1f}" height="{bar_h}" rx="3"/>')
+            out.append(f'<line class="bar closed" x1="{x1:.1f}" x2="{x2:.1f}" y1="{y}" y2="{y}" stroke="{col}" '
+                       f'stroke-width="{sw}"/>')
+            out.append(f'<circle class="stop" cx="{x1:.1f}" cy="{y}" r="6"/><circle class="stop" cx="{x2:.1f}" cy="{y}" r="6"/>')
             if row.get("pnl") is not None and not compact:
-                out.append(f'<text class="end" x="{x2 + 6:.1f}" y="{y + bar_h - 5}">{money(row["pnl"], sign=True)}</text>')
+                loss = ' style="fill:var(--loss)"' if row["pnl"] < 0 else ""
+                out.append(f'<text class="end"{loss} x="{x2 + 14:.1f}" y="{y + 5}">{money(row["pnl"], sign=True)}</text>')
         else:
             xn, xd = max(w.x(now), x1 + 2), w.x(row["end"])
-            out.append(f'<rect class="bar open" x="{x1:.1f}" y="{y}" width="{xn - x1:.1f}" height="{bar_h}" rx="3"/>')
+            out.append(f'<line class="bar open" x1="{x1:.1f}" x2="{xn:.1f}" y1="{y}" y2="{y}" stroke="{col}" '
+                       f'stroke-width="{sw}"/>')
             if xd > xn:
-                out.append(f'<rect class="bar plan" x="{xn:.1f}" y="{y + 0.5}" width="{xd - xn:.1f}" '
-                           f'height="{bar_h - 1}" rx="3"/>')
+                out.append(f'<line class="bar plan" x1="{xn:.1f}" x2="{xd:.1f}" y1="{y}" y2="{y}" stroke="{col}"/>')
+            out.append(f'<circle class="stop" cx="{x1:.1f}" cy="{y}" r="6"/>')
+            xt = max(xd, xn)
+            out.append(f'<rect class="term" x="{xt - 7:.1f}" y="{y - 7}" width="14" height="14"/>')
             if not compact:
-                out.append(f'<text class="end" x="{max(xd, xn) + 6:.1f}" y="{y + bar_h - 5}">'
-                           f'{row["end"].astimezone(ET):%a %H:%M}</text>')
+                out.append(f'<text class="end" x="{xt + 14:.1f}" y="{y + 5}">'
+                           f'sells by {row["end"].astimezone(ET):%a %H:%M}</text>')
     out.append("</svg>")
     return "".join(out)
 

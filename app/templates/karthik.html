@@ -25,7 +25,7 @@
   <section class="panel c12">
     <div class="panel-head">
       <div><h2>The pilot week</h2><p>Each trade from its buy to its sale or sell-by time</p></div>
-      <div class="legend hide-phone"><span><i class="k-open"></i>Held</span><span><i class="k-plan"></i>Until sell-by</span><span><i class="k-closed"></i>Sold</span><span><i class="k-now"></i>Now</span></div>
+      <div class="legend hide-phone"><span><i class="k-stop"></i>Buy or sale</span><span><i class="k-line"></i>Held</span><span><i class="k-plan"></i>Until sell-by</span><span><i class="k-term"></i>Sell-by</span><span><i class="k-now"></i>Now</span></div>
     </div>
     <div class="week-wrap">{{ week|safe }}</div>
     {% if 'class="bar' not in week %}<div class="empty">No trades yet. Each buy appears here with its sell-by time.</div>{% endif %}
@@ -42,7 +42,7 @@
         <th class="num hide-phone">Sold</th><th class="num">Profit or loss</th><th class="num hide-phone">Sells by / sold</th></tr>
       {% for r in trades %}
       <tr>
-        <td class="tk">{{ r[2] }}<span class="sub2">{{ 'Open' if not r[1] else (r[7] or 'Sold') }}</span></td>
+        <td class="tk"><b class="bul" style="--c:{{ r[2]|tcolour }}">{{ r[2] }}</b><span class="sub2">{{ 'Open' if not r[1] else ((r[7] or 'Sold')|words) }}</span></td>
         <td class="grow">{{ r[9] }}<a class="sub2 clip" href="{{ r[10] }}" rel="noopener" target="_blank">{{ r[11] }}</a>
           <span class="sub2">{{ r[12] }} · trust {{ "%.2f"|format(r[13] or 0) }} · score {{ "%.2f"|format(r[14] or 0) }}</span></td>
         <td class="num hide-small">{{ r[3] }}</td>
@@ -69,7 +69,7 @@
     <table>
       <tr><th>Stock</th><th>News and reason</th><th class="num">Score</th></tr>
       {% for at, tk, score, why, url, headline in rejected %}
-      <tr><td class="tk">{{ tk or '–' }}</td>
+      <tr><td class="tk">{% if tk %}<b class="bul" style="--c:{{ tk|tcolour }}">{{ tk }}</b>{% else %}–{% endif %}</td>
         <td class="grow"><a class="clip" href="{{ url }}" rel="noopener" target="_blank">{{ headline }}</a><span class="sub2">{{ why }} · {{ at|et }}</span></td>
         <td class="num">{{ "%.2f"|format(score) if score is not none else '–' }}</td></tr>
       {% endfor %}

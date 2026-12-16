@@ -39,7 +39,7 @@
   <section class="panel c12">
     <div class="panel-head">
       <div><h2>The pilot week</h2><p>Each trade from its buy to its sale; nothing is held past three trading days</p></div>
-      <div class="legend hide-phone"><span><i class="k-open"></i>Held</span><span><i class="k-plan"></i>Until sell-by</span><span><i class="k-closed"></i>Sold</span><span><i class="k-now"></i>Now</span></div>
+      <div class="legend hide-phone"><span><i class="k-stop"></i>Buy or sale</span><span><i class="k-line"></i>Held</span><span><i class="k-plan"></i>Until sell-by</span><span><i class="k-term"></i>Sell-by</span><span><i class="k-now"></i>Now</span></div>
     </div>
     <div class="week-wrap">{{ week|safe }}</div>
     {% if 'class="bar' not in week %}<div class="empty">No trades yet. Each buy appears here with its sell-by time.</div>{% endif %}
@@ -54,7 +54,7 @@
     <table>
       <tr><th>Stock</th><th>News</th><th class="hide-phone">Decision</th><th class="num">When</th></tr>
       {% for at, tk, decision, why, url, headline in ideas %}
-      <tr><td class="tk">{{ tk or '–' }}</td>
+      <tr><td class="tk">{% if tk %}<b class="bul" style="--c:{{ tk|tcolour }}">{{ tk }}</b>{% else %}–{% endif %}</td>
         <td class="grow"><a class="clip" href="{{ url }}" rel="noopener" target="_blank">{{ headline }}</a><span class="sub2">{{ why or 'Waiting for the entry window' }}</span></td>
         <td class="hide-phone"><span class="pill {{ 'ok' if decision == 'entered' else ('neutral') }}">{{ {'entered': 'Bought', 'rejected': 'Not traded', 'pending': 'Waiting'}[decision] }}</span></td>
         <td class="num meta">{{ at|et }}</td></tr>

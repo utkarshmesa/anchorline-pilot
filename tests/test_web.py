@@ -90,3 +90,9 @@ def test_scope_shows_pilot_dates_from_env(client, monkeypatch):
     monkeypatch.setenv("PILOT_START", "2026-12-14")
     monkeypatch.setenv("PILOT_END", "2026-12-21")
     assert "14 Dec – 21 Dec" in client.get("/").text
+
+
+def test_rules_check_a_news_link_on_every_buy(client, conn):
+    seed(conn)
+    text = client.get("/summary").text
+    assert "A news link on every buy" in text and "1 of 1 buys" in text

@@ -87,3 +87,25 @@ def test_now_line_is_drawn_under_the_labels():
     rows = [{"ticker": "PLUG", "start": et(15, 10), "end": et(16, 10), "closed": True, "pnl": -231.48}]
     svg = charts.week_chart(DAYS, rows, now=et(16, 11))
     assert svg.index('class="now"') < svg.index('class="end"')
+
+
+def test_each_ticker_keeps_one_line_colour():
+    assert charts.ticker_colour("CRWD") == charts.ticker_colour("CRWD")
+    assert charts.ticker_colour("CRWD") in charts.LINE_COLOURS
+    assert charts.ticker_colour("crwd") == charts.ticker_colour("CRWD")
+
+
+def test_week_chart_draws_each_trade_as_a_coloured_line_with_stops():
+    rows = [{"ticker": "PLUG", "start": et(15, 10), "end": et(16, 10), "closed": True, "pnl": -231.48}]
+    svg = charts.week_chart(DAYS, rows, now=et(16, 11))
+    colour = charts.ticker_colour("PLUG")
+    assert f'class="bullet" fill="{colour}"' in svg and f'stroke="{colour}"' in svg
+    assert svg.count('class="stop"') == 2          # a buy stop and a sell stop
+
+
+def test_line_weight_follows_position_size():
+    rows = [{"ticker": "BIG", "start": et(15, 10), "end": et(16, 10), "closed": True, "pnl": 1.0, "value": 8000},
+            {"ticker": "SML", "start": et(15, 10), "end": et(16, 10), "closed": True, "pnl": 1.0, "value": 2000}]
+    import re
+    widths = [float(w) for w in re.findall(r'class="bar closed"[^>]*stroke-width="([\d.]+)"', charts.week_chart(DAYS, rows, now=et(16, 11)))]
+    assert widths[0] > widths[1]

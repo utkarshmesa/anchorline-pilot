@@ -42,9 +42,9 @@
       <a class="meta" href="/karthik">Every trade</a></div>
     {% if best %}
     <table>
-      <tr><th></th><th>Stock</th><th class="num">Profit or loss</th></tr>
-      <tr><td>Best</td><td class="tk">{{ best[0] }}</td><td class="num {{ 'up' if best[1] > 0 else '' }}">{{ best[1]|usd_signed }}</td></tr>
-      <tr><td>Worst</td><td class="tk">{{ worst[0] }}</td><td class="num {{ 'down' if worst[1] < 0 else '' }}">{{ worst[1]|usd_signed }}</td></tr>
+      <tr><th style="width:120px"></th><th class="grow">Stock</th><th class="num">Profit or loss</th></tr>
+      <tr><td>Best</td><td class="tk"><b class="bul" style="--c:{{ best[0]|tcolour }}">{{ best[0] }}</b></td><td class="num {{ 'up' if best[1] > 0 else '' }}">{{ best[1]|usd_signed }}</td></tr>
+      <tr><td>Worst</td><td class="tk"><b class="bul" style="--c:{{ worst[0]|tcolour }}">{{ worst[0] }}</b></td><td class="num {{ 'down' if worst[1] < 0 else '' }}">{{ worst[1]|usd_signed }}</td></tr>
     </table>
     {% else %}<div class="empty">No completed trades yet. A trade counts once it is sold, at most three trading days after the buy.</div>{% endif %}
   </section>
