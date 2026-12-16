@@ -96,3 +96,11 @@ def test_rules_check_a_news_link_on_every_buy(client, conn):
     seed(conn)
     text = client.get("/summary").text
     assert "A news link on every buy" in text and "1 of 1 buys" in text
+
+
+def test_overview_compares_with_spy(client, conn):
+    seed(conn)
+    conn.execute("insert into benchmark (day, spy_open) values ('2026-12-14', 690)")
+    conn.execute("update equity set spy = 700")
+    text = client.get("/").text
+    assert "S&amp;P 500" in text and "+1.45%" in text

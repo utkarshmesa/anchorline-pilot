@@ -11,7 +11,8 @@ from tests.fakes import FakeBroker
 ET = ZoneInfo("America/New_York")
 ENV = {"PILOT_START": "2026-12-14", "PILOT_END": "2026-12-18"}
 LABEL = {"ticker": "ACME", "event_type": "earnings", "sector": "Technology", "direction": "positive",
-         "materiality": 5, "confidence": 0.9, "reason": "Acme beat. Beats lift prices.", "conflicts_with_note": False}
+         "materiality": 5, "confidence": 0.9, "reason": "Acme beat. Beats lift prices.", "conflicts_with_note": False,
+         "quote": "Acme Corp reported EPS above estimates"}
 
 
 def et(d, h, m):
@@ -189,7 +190,7 @@ def test_cheap_rejects_cost_no_broker_calls(conn):
         conn.execute("insert into signals (news_id,ticker,sector,direction,score,decision) "
                      "values (%s,'ACME','Technology','neutral',0.9,'pending')", [nid])
     tick(d, et(16, 10, 0))
-    assert calls == []
+    assert [c for c in calls if c != "SPY"] == []   # one SPY quote per snapshot is the benchmark, not a signal
     assert conn.execute("select count(*) from signals where decision='rejected'").fetchone()[0] == 30
 
 
@@ -203,3 +204,32 @@ def test_entries_stop_when_over_budget(conn):
                       over_budget=lambda: True)
     assert [o for o in d.broker.fake.orders.values() if o.side == "buy"] == []
     assert conn.execute("select decision from signals").fetchone()[0] == "pending"
+
+
+def test_invented_quote_is_rejected(conn):
+    d = make(conn, news=[item()], llm=FakeLLM({**LABEL, "quote": "Acme doubles its revenue guidance"}))
+    tick(d, et(16, 10, 0))
+    assert conn.execute("select decision_reason from signals").fetchone()[0] == "evidence quote not in the news"
+
+
+def test_quote_is_stored_with_the_signal(conn):
+    tick(make(conn, news=[item()]), et(16, 10, 0))
+    assert conn.execute("select quote from signals").fetchone()[0] == "Acme Corp reported EPS above estimates"
+
+
+def test_daily_llm_budget_stops_labelling(conn, monkeypatch):
+    monkeypatch.setenv("LLM_DAILY_BUDGET_USD", "0.50")
+    conn.execute("insert into costs (at, kind, usd) values (%s, 'label', 0.50)", [et(16, 9, 30)])
+    llm = FakeLLM()
+    out = tick(make(conn, news=[item()], llm=llm), et(16, 10, 0))
+    assert llm.calls == 0 and any("budget" in w for w in out["warnings"])
+
+
+def test_spy_benchmark_recorded(conn):
+    b = FakeBroker(prices={"ACME": 50.0, "SPY": 700.0}, prev={"ACME": (49.5, 2_000_000)})
+    b.fake_data.opens["SPY"] = {date(2026, 12, 14): 690.0}
+    d = make(conn, broker=b)
+    tick(d, et(16, 10, 0))
+    tick(d, et(16, 10, 10))
+    assert conn.execute("select day, spy_open from benchmark").fetchall() == [(date(2026, 12, 14), 690.0)]
+    assert float(conn.execute("select spy from equity order by at desc limit 1").fetchone()[0]) == 700.0

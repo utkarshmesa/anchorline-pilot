@@ -25,3 +25,9 @@ def test_record_outcome_upserts(conn):
     assert conn.execute("select wins, losses from sources where key='alpaca:earnings'").fetchone() == (1, 2)
     assert learning.trust_for(conn, "alpaca:earnings") == pytest.approx(4 / 8)
     assert learning.trust_for(conn, "edgar:other") == 0.6
+
+
+def test_benchmark_return():
+    from app import learning
+    assert round(learning.pct_change(690.0, 700.0), 4) == 1.4493
+    assert learning.pct_change(0, 700.0) is None and learning.pct_change(690.0, None) is None

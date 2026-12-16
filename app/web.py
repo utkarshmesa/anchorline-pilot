@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 
-from app import charts, db
+from app import charts, db, learning
 from app.config import DEFAULT_PILOT_END, DEFAULT_PILOT_START
 from app.learning import trust
 
@@ -73,12 +73,15 @@ def _state(conn) -> dict:
     at, equity, cash, positions = snap if snap else (None, START, START, {})
     equity, cash = float(equity), float(cash)
     last_tick = conn.execute("select max(at) from ticks where ok").fetchone()[0]
+    spy_open = conn.execute("select spy_open from benchmark order by day limit 1").fetchone()
+    spy_now = conn.execute("select spy from equity where spy is not null order by at desc limit 1").fetchone()
+    spy_ret = learning.pct_change(spy_open[0] if spy_open else None, spy_now[0] if spy_now else None)
     points = [(a, float(e)) for a, e in _q(conn, "select at, equity from equity order by at")]
     done = _q(conn, "select ticker, pnl from trades where closed_at is not null and exit_reason <> 'entry not filled'")
     return {"snap_at": at, "equity": equity, "cash": cash, "positions": positions or {}, "last_tick": last_tick,
             "ret": (equity / START - 1) * 100, "points": points, "curve": _pair(charts.equity_chart(points, START),
             charts.equity_chart(points, START, width=360, height=200)),
-            "completed": len(done), "done": done, "now": datetime.now(timezone.utc)}
+            "completed": len(done), "done": done, "now": datetime.now(timezone.utc), "spy_ret": spy_ret}
 
 
 def _finding(conn, st) -> str:

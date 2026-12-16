@@ -14,7 +14,7 @@
     <div class="sub">Started at $100,000.00</div></div>
   <div class="kpi"><div class="label">Return</div>
     <div class="value {{ 'up' if st.ret > 0 else ('down' if st.ret < 0 else '') }}">{{ st.ret|pct }}</div>
-    <div class="sub">vs $100,000 on Mon 14 Dec</div></div>
+    <div class="sub">{% if st.spy_ret is not none %}S&amp;P 500 {{ st.spy_ret|pct }} over the same days{% else %}vs $100,000 on Mon 14 Dec{% endif %}</div></div>
   <div class="kpi"><div class="label">Profit or loss</div><div class="value">{{ (st.equity - 100000)|usd_signed }}</div>
     <div class="sub">Paper money</div></div>
   <div class="kpi"><div class="label">Completed trades</div><div class="value">{{ st.completed }}<span class="unit"> of 20</span></div>

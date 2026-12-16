@@ -8,7 +8,7 @@ from app.news import NewsItem
 ITEM = NewsItem("alpaca", "https://x/1", "Acme beats estimates", "Acme Corp EPS $1.20 vs $1.05", datetime.now(timezone.utc), ["ACME"])
 GOOD = {"ticker": "ACME", "event_type": "earnings", "sector": "Technology", "direction": "positive",
         "materiality": 4, "confidence": 0.8, "reason": "Acme beat earnings. Beats usually lift the price.",
-        "conflicts_with_note": False}
+        "conflicts_with_note": False, "quote": "Acme Corp EPS $1.20 vs $1.05"}
 
 
 class FakeClient:
@@ -84,3 +84,17 @@ def test_cost_logger_writes_row(conn, monkeypatch):
     monkeypatch.setenv("LLM_PRICE_OUT_PER_MTOK", "0.50")
     llm.cost_logger(conn)("label", 1_000_000, 1_000_000)
     assert float(conn.execute("select usd from costs").fetchone()[0]) == 0.60
+
+
+def test_quote_must_be_found_in_the_news():
+    text = "Acme beats estimates. Acme Corp EPS $1.20 vs $1.05"
+    assert llm.quote_in_text("acme corp  EPS $1.20 vs $1.05", text)          # case and spacing do not matter
+    assert llm.quote_in_text("\u201cAcme beats estimates\u201d", text)        # curly quotes around it are fine
+    assert not llm.quote_in_text("Acme doubles its revenue guidance", text)   # invented
+    assert not llm.quote_in_text("Acme", text)                                # too short to be evidence
+    assert not llm.quote_in_text("", text)
+
+
+def test_label_carries_the_quote():
+    rows, log = costs()
+    assert llm.label_news(FakeClient(json.dumps(GOOD)), ITEM, "", log).quote == "Acme Corp EPS $1.20 vs $1.05"

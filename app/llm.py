@@ -16,7 +16,8 @@ Reply with exactly one JSON object and nothing else, with these keys:
 ticker (the US stock the news is about), event_type (one of {EVENT_TYPES}),
 sector (one of {SECTORS}), direction ("positive", "negative" or "neutral" for the stock's price),
 materiality (integer 1-5), confidence (0-1), reason (two sentences: name the event, and why it should move the price),
-conflicts_with_note (true if trading this would go against the standing note, else false).
+conflicts_with_note (true if trading this would go against the standing note, else false),
+quote (5 to 25 words copied exactly, character for character, from the headline or summary, that show the event).
 When unsure, use direction "neutral"."""
 
 _EMAIL_SYSTEM = f"""You read one email sent to a paper-trading system by the pilot's investment head.
@@ -40,6 +41,21 @@ class Label:
     confidence: float
     reason: str
     conflicts_with_note: bool
+    quote: str = ""
+
+
+_QUOTES = str.maketrans({"\u201c": "", "\u201d": "", "\u2018": "'", "\u2019": "'", '"': "",
+                         "\u2013": "-", "\u2014": "-"})
+
+
+def _norm(text: str) -> str:
+    return " ".join((text or "").translate(_QUOTES).lower().split())
+
+
+def quote_in_text(quote: str, text: str) -> bool:
+    """The model's evidence quote must really appear in the news text (case, spacing and curly quotes ignored)."""
+    q = _norm(quote).strip(" .,;:'")
+    return len(q) >= 12 and q in _norm(text)
 
 
 def _neutralise(text: str) -> str:
@@ -74,7 +90,7 @@ def label_news(client, item, standing_note: str, log_cost) -> Label | None:
         d = _extract_json(_ask(client, _LABEL_SYSTEM, user, "label", log_cost))
         lab = Label(str(d["ticker"]).strip().upper(), d["event_type"], d["sector"], d["direction"],
                     d["materiality"], float(d["confidence"]), str(d["reason"]).strip(),
-                    d.get("conflicts_with_note", False))
+                    d.get("conflicts_with_note", False), str(d.get("quote") or "").strip())
         if (lab.event_type not in EVENT_TYPES or lab.sector not in SECTORS
                 or lab.direction not in ("positive", "negative", "neutral")
                 or not isinstance(lab.materiality, int) or isinstance(lab.materiality, bool)

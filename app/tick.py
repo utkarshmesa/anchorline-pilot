@@ -84,6 +84,7 @@ def tick(deps: Deps, now_utc: datetime, budget_s: float = 20.0) -> dict:
         step("entries", lambda: _entries(conn, broker, now_utc, now_et, ctx, pilot_end, out, over_budget),
              skippable=True)
         step("equity", lambda: _equity_snapshot(conn, broker, now_utc))
+        step("benchmark", lambda: _benchmark(conn, broker, pilot_start, now_utc), skippable=True)
         if deps.report:
             step("report", lambda: _report(deps, now_ist, ctx["days"], pilot_end, s))
     except Exception as e:
@@ -96,6 +97,8 @@ def tick(deps: Deps, now_utc: datetime, budget_s: float = 20.0) -> dict:
             db.release_lock(conn)
     return out
 
+
+BENCHMARK = "SPY"
 
 # --- steps -------------------------------------------------------------------------------------------
 
@@ -183,6 +186,12 @@ def _ingest_and_label(deps, now_utc, note, log_cost, over_budget, out):
         "left join signals s on s.news_id = n.id where s.id is null and n.published_at >= %s "
         "order by n.published_at asc limit %s", [now_utc - timedelta(hours=NEWS_MAX_AGE_H), MAX_LLM_CALLS_PER_TICK]
     ).fetchall()
+    cap = float(os.environ.get("LLM_DAILY_BUDGET_USD", "1.00"))
+    day_start = now_utc.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
+    spent = float(conn.execute("select coalesce(sum(usd), 0) from costs where at >= %s", [day_start]).fetchone()[0])
+    if rows and spent >= cap:   # emails are still read: a stop or pause must always get through
+        out["warnings"].append(f"llm budget: ${spent:.2f} spent today (cap ${cap:.2f}); news labelling paused")
+        return
     assets = None
     for nid, feed, url, headline, summary, published_at, symbols in rows:
         if over_budget():
@@ -203,12 +212,14 @@ def _ingest_and_label(deps, now_utc, note, log_cost, over_budget, out):
         tr = learning.trust_for(conn, key)
         sc = learning.score(lab.materiality, lab.confidence, tr)
         decision, why = ("pending", None) if verified else ("rejected", "ticker not verified")
+        if verified and not llm_mod.quote_in_text(lab.quote, f"{headline} {summary}"):
+            decision, why = "rejected", "evidence quote not in the news"
         conn.execute(
             "insert into signals (news_id, ticker, event_type, sector, direction, materiality, confidence, reason, "
-            "source_key, trust, score, decision, decision_reason, conflicts) values "
-            "(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) on conflict (news_id) do nothing",
+            "source_key, trust, score, decision, decision_reason, conflicts, quote) values "
+            "(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) on conflict (news_id) do nothing",
             [nid, lab.ticker, lab.event_type, lab.sector, lab.direction, lab.materiality, lab.confidence,
-             lab.reason, key, tr, sc, decision, why, lab.conflicts_with_note])
+             lab.reason, key, tr, sc, decision, why, lab.conflicts_with_note, lab.quote or None])
 
 
 def _entries(conn, broker, now_utc, now_et, ctx, pilot_end, out, over_budget=lambda: False):
@@ -271,8 +282,22 @@ def _equity_snapshot(conn, broker, now_utc):
         return
     equity, cash = broker.account()
     pos = {t: {"qty": q, "price": px, "value": v} for t, (q, px, v) in broker.positions().items()}
-    conn.execute("insert into equity (at, equity, cash, positions) values (%s,%s,%s,%s) on conflict do nothing",
-                 [now_utc, equity, cash, Jsonb(pos)])
+    try:
+        spy = broker.quote(BENCHMARK)
+    except Exception:
+        spy = None   # the benchmark is a comparison only; it never blocks the snapshot
+    conn.execute("insert into equity (at, equity, cash, positions, spy) values (%s,%s,%s,%s,%s) on conflict do nothing",
+                 [now_utc, equity, cash, Jsonb(pos), spy])
+
+
+def _benchmark(conn, broker, pilot_start, now_utc):
+    """Due check: record SPY's opening price on the pilot's first day once it is available."""
+    if now_utc.astimezone(ET).date() < pilot_start or conn.execute(
+            "select 1 from benchmark where day = %s", [pilot_start]).fetchone():
+        return
+    px = broker.day_open(BENCHMARK, pilot_start)
+    if px:
+        conn.execute("insert into benchmark (day, spy_open) values (%s,%s) on conflict do nothing", [pilot_start, px])
 
 
 def _report(deps, now_ist, days, pilot_end, s):

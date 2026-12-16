@@ -149,6 +149,7 @@ class FakeData:
     def __init__(self, trading: FakeTrading, prev=None):
         self.trading = trading
         self.prev = prev or {}   # ticker -> (prev_close, prev_volume_shares)
+        self.opens = {}          # ticker -> {date: day open}
 
     def get_stock_latest_trade(self, req):
         t = req.symbol_or_symbols
@@ -156,6 +157,9 @@ class FakeData:
 
     def get_stock_bars(self, req):
         t = req.symbol_or_symbols
+        if t in self.opens:
+            return NS(data={t: [NS(timestamp=datetime(d.year, d.month, d.day, 14, 30, tzinfo=timezone.utc), open=o,
+                                   close=o, volume=1) for d, o in sorted(self.opens[t].items())]})
         close, vol = self.prev.get(t, (self.trading.prices.get(t, 0), 1_000_000))
         bar = NS(timestamp=datetime(2026, 12, 1, 5, tzinfo=timezone.utc), close=close, volume=vol)
         return NS(data={t: [bar]})
@@ -165,4 +169,5 @@ def FakeBroker(cash=100_000.0, prices=None, prev=None) -> Broker:
     t = FakeTrading(cash, prices)
     b = Broker(t, FakeData(t, prev), sleep=lambda s: None)
     b.fake = t
+    b.fake_data = b.data
     return b

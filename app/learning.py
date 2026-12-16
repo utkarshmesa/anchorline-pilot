@@ -23,3 +23,10 @@ def record_outcome(conn, source_key: str, pnl: float) -> None:
 def trust_for(conn, source_key: str) -> float:
     row = conn.execute("select wins, losses from sources where key = %s", [source_key]).fetchone()
     return trust(*row) if row else trust(0, 0)
+
+
+def pct_change(start: float | None, now: float | None) -> float | None:
+    """Percent change from start to now, or None when either is missing."""
+    if not start or now is None:
+        return None
+    return (float(now) / float(start) - 1) * 100

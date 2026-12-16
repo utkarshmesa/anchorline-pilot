@@ -12,7 +12,7 @@
 
 <div class="kpis" style="--n: 4">
   <div class="kpi lead"><div class="label">Portfolio value</div><div class="value">{{ st.equity|usd }}</div>
-    <div class="sub">{{ st.ret|pct }} since Mon 14 Dec</div></div>
+    <div class="sub">{{ st.ret|pct }} since Mon 14 Dec{% if st.spy_ret is not none %}; S&amp;P 500 {{ st.spy_ret|pct }}{% endif %}</div></div>
   <div class="kpi"><div class="label">Cash</div><div class="value">{{ st.cash|usd }}</div>
     <div class="sub">Reserve kept: {{ settings.cash_reserve_pct }}%</div></div>
   <div class="kpi"><div class="label">Ideas judged</div><div class="value">{{ rejected_total + trades|length }}</div>

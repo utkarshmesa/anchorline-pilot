@@ -84,6 +84,19 @@ class Broker:
         r = self.data.get_stock_latest_trade(StockLatestTradeRequest(symbol_or_symbols=ticker, feed=DataFeed.IEX))
         return float(r[ticker].price)
 
+    def day_open(self, ticker: str, day: date) -> float | None:
+        """The opening price of one trading day (SIP daily bar), or None if it is not available yet."""
+        from alpaca.data.enums import DataFeed
+        from alpaca.data.requests import StockBarsRequest
+        from alpaca.data.timeframe import TimeFrame
+        start = datetime(day.year, day.month, day.day, tzinfo=ET).astimezone(timezone.utc)
+        req = StockBarsRequest(symbol_or_symbols=ticker, timeframe=TimeFrame.Day, feed=DataFeed.SIP,
+                               start=start, end=min(start + timedelta(days=1), datetime.now(timezone.utc) - timedelta(minutes=16)))
+        for b in self.data.get_stock_bars(req).data.get(ticker, []):
+            if b.timestamp.astimezone(ET).date() == day and getattr(b, "open", None):
+                return float(b.open)
+        return None
+
     def prev_day(self, ticker: str) -> tuple[float, float]:
         """Previous completed daily bar (SIP feed; free plan allows SIP data older than 15 min)."""
         from alpaca.data.enums import DataFeed
