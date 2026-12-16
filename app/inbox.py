@@ -16,7 +16,20 @@ from psycopg.types.json import Jsonb
 from app import db
 from app.config import AUTHORISED_SENDER, validate_patch
 
-_AUTH_FAIL = re.compile(r"\b(spf|dkim|dmarc)\s*=\s*fail", re.I)
+_DOMAIN = AUTHORISED_SENDER.split("@", 1)[1].lower()
+
+
+def _auth_ok(header: str) -> bool:
+    """Gmail's own (top) Authentication-Results must show a pass aligned with the sender's domain."""
+    for clause in (header or "").lower().split(";"):
+        c = clause.strip()
+        if c.startswith("dmarc=pass"):
+            return True
+        if c.startswith("dkim=pass") and re.search(r"header\.(i|d)=@?" + re.escape(_DOMAIN) + r"\b", c):
+            return True
+        if c.startswith("spf=pass") and re.search(r"smtp\.mailfrom=\S*@" + re.escape(_DOMAIN) + r"\b", c):
+            return True
+    return False
 _NOREPLY = re.compile(r"(no-?reply|mailer-daemon|postmaster)", re.I)
 # Requests the hard rails never allow, whatever the wording. Checked by code on the raw email + model summary.
 _RAILS = {
@@ -50,7 +63,8 @@ def parse_message(raw: bytes, uid: bytes | None = None) -> Mail:
     auto = (str(msg.get("Auto-Submitted", "no")).lower() != "no"
             or str(msg.get("Precedence", "")).lower() in ("bulk", "list", "junk")
             or bool(_NOREPLY.search(from_addr)))
-    auth = " ".join(str(h) for h in (msg.get_all("Authentication-Results") or []))
+    # Only the top header is Gmail's own; anything below it could have been written by the sender.
+    auth = str((msg.get_all("Authentication-Results") or [""])[0])
     mid = str(msg.get("Message-ID", "")).strip() or f"<no-id-{uid!r}>"
     return Mail(mid, from_addr, str(msg.get("Subject", "")), body[:20000], auth, auto, uid)
 
@@ -114,7 +128,7 @@ def handle(conn, mail: Mail, llm, send) -> str:
     if mail.from_addr != AUTHORISED_SENDER:
         _store(conn, mail, None, "logged_other_sender")  # never applied, never replied to
         return "logged_other_sender"
-    if _AUTH_FAIL.search(mail.auth_header or ""):
+    if not _auth_ok(mail.auth_header):
         _store(conn, mail, None, "auth_failed")
         send(AUTHORISED_SENDER, "Anchorline pilot: message not applied",
              f"A message claiming to be from you (subject: {mail.subject!r}) failed email authentication. "
@@ -143,6 +157,8 @@ def handle(conn, mail: Mail, llm, send) -> str:
     note = (parsed.get("note") or "").strip()
     text = f"{mail.subject}\n{mail.body}\n{parsed.get('summary', '')}"
     refused = [name for name, rx in _RAILS.items() if rx.search(text)]
+    if note and any(rx.search(note) for rx in _RAILS.values()):
+        note = ""  # a forbidden request is refused, never kept as a standing note
 
     lines = []
     if changed:

@@ -27,21 +27,30 @@ class Candidate:
     conflicts_with_note: bool
 
 
-def check_entry(c: Candidate, a: Account, s: dict, opened_today: int, traded_today: set[str]) -> tuple[bool, str]:
-    if not c.has_news_url:
-        return False, "no news URL"
+def quick_reject(ticker: str, sector: str, direction: str, score: float, has_news_url: bool,
+                 conflicts_with_note: bool, s: dict) -> str | None:
+    """The checks that need no market data, so the tick can skip broker calls for them."""
+    if not has_news_url:
+        return "no news URL"
     if s["entries_paused"]:
-        return False, "entries paused by Karthik"
-    if c.direction != "positive":
-        return False, f"direction {c.direction}, long only"
-    if c.score < s["min_score"]:
-        return False, f"score {c.score:.3f} below min {s['min_score']}"
-    if c.ticker in s["excluded_tickers"]:
-        return False, f"{c.ticker} excluded"
-    if c.sector in s["excluded_sectors"]:
-        return False, f"sector {c.sector} excluded"
-    if c.conflicts_with_note:
-        return False, "conflicts with standing note"
+        return "entries paused by Karthik"
+    if direction != "positive":
+        return f"direction {direction}, long only"
+    if score < s["min_score"]:
+        return f"score {score:.3f} below min {s['min_score']}"
+    if ticker in s["excluded_tickers"]:
+        return f"{ticker} excluded"
+    if sector in s["excluded_sectors"]:
+        return f"sector {sector} excluded"
+    if conflicts_with_note:
+        return "conflicts with standing note"
+    return None
+
+
+def check_entry(c: Candidate, a: Account, s: dict, opened_today: int, traded_today: set[str]) -> tuple[bool, str]:
+    why = quick_reject(c.ticker, c.sector, c.direction, c.score, c.has_news_url, c.conflicts_with_note, s)
+    if why:
+        return False, why
     if c.price < MIN_PRICE:
         return False, f"price {c.price} below ${MIN_PRICE:g}"
     if c.prev_dollar_volume < MIN_PREV_DOLLAR_VOLUME:
@@ -50,6 +59,8 @@ def check_entry(c: Candidate, a: Account, s: dict, opened_today: int, traded_tod
         return False, f"already moved >{MAX_UP_FROM_PREV_CLOSE_PCT:g}% from previous close"
     if c.ticker in traded_today:
         return False, f"{c.ticker} already traded today"
+    if c.ticker in a.positions:
+        return False, f"already holding {c.ticker}"
     if opened_today >= s["max_new_trades_per_day"]:
         return False, "daily new-trade limit reached"
     if a.equity <= a.day_start_equity * (1 - s["daily_loss_halt_pct"] / 100):

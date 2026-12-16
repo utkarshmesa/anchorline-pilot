@@ -128,7 +128,8 @@ def test_feed_failure_does_not_stop_exits(conn):
     d = make(conn, feed_error=True)
     seed_trade(conn, d.broker, due=et(15, 15, 30))
     out = tick(d, et(16, 10, 30))
-    assert len(sells(d.broker)) == 1 and out["errors"]
+    assert len(sells(d.broker)) == 1 and out["warnings"] and not out["errors"]
+    assert conn.execute("select ok from ticks order by id desc limit 1").fetchone()[0] is True
 
 
 def test_budget_skips_late_steps_but_not_exits(conn):
@@ -165,3 +166,40 @@ def test_replayed_signal_hits_broker_and_db_guards(conn):
     tick(d, et(16, 10, 5))
     assert len([o for o in d.broker.fake.orders.values() if o.side == "buy"]) == 1   # client_order_id guard
     assert conn.execute("select count(*) from trades").fetchone()[0] == 1           # unique signal_id guard
+
+
+def test_trim_reattaches_stop_to_remaining_shares(conn):
+    d = make(conn)
+    seed_trade(conn, d.broker, qty=240)          # 240 x $50 = 12% of equity, cap 10%
+    tick(d, et(16, 10, 30))
+    assert d.broker.fake.pos["ACME"] == 160
+    legs = d.broker.fake.open_orders("ACME")
+    assert sorted(o.order_type for o in legs) == ["limit", "stop"] and all(o.qty == 160 for o in legs)
+    assert conn.execute("select qty from trades").fetchone()[0] == 160
+
+
+def test_cheap_rejects_cost_no_broker_calls(conn):
+    d = make(conn)
+    calls = []
+    real_quote = d.broker.quote
+    d.broker.quote = lambda t: calls.append(t) or real_quote(t)
+    for i in range(30):
+        nid = conn.execute("insert into news (feed,url,headline,published_at) values ('alpaca',%s,'h',now()) "
+                           "returning id", [f"https://q/{i}"]).fetchone()[0]
+        conn.execute("insert into signals (news_id,ticker,sector,direction,score,decision) "
+                     "values (%s,'ACME','Technology','neutral',0.9,'pending')", [nid])
+    tick(d, et(16, 10, 0))
+    assert calls == []
+    assert conn.execute("select count(*) from signals where decision='rejected'").fetchone()[0] == 30
+
+
+def test_entries_stop_when_over_budget(conn):
+    from app import tick as tick_mod
+    d = make(conn, news=[item()])
+    tick(d, et(16, 9, 0))   # labels the item; outside the entry window, so it stays pending
+    ctx = {"s": db.active_settings(conn)[1], "days": d.broker.trading_days(date(2026, 12, 14), date(2026, 12, 18))}
+    out = {"errors": [], "warnings": []}
+    tick_mod._entries(conn, d.broker, et(16, 10, 0), et(16, 10, 0).astimezone(ET), ctx, date(2026, 12, 18), out,
+                      over_budget=lambda: True)
+    assert [o for o in d.broker.fake.orders.values() if o.side == "buy"] == []
+    assert conn.execute("select decision from signals").fetchone()[0] == "pending"

@@ -7,7 +7,8 @@ from zoneinfo import ZoneInfo
 
 from alpaca.common.exceptions import APIError
 from alpaca.trading.enums import AssetClass, AssetStatus, OrderClass, OrderSide, QueryOrderStatus, TimeInForce
-from alpaca.trading.requests import (GetAssetsRequest, GetCalendarRequest, GetOrdersRequest, MarketOrderRequest,
+from alpaca.trading.requests import (GetAssetsRequest, GetCalendarRequest, GetOrdersRequest, LimitOrderRequest,
+                                     MarketOrderRequest,
                                      StopLossRequest, TakeProfitRequest)
 
 ET = ZoneInfo("America/New_York")
@@ -116,7 +117,10 @@ class Broker:
         """Cancel the symbol's open orders (bracket legs hold the shares), then sell at market."""
         try:
             for o in self._open_orders(ticker):
-                self.trading.cancel_order_by_id(o.id)
+                try:  # bracket legs are OCO: cancelling one also cancels its sibling, which then errors
+                    self.trading.cancel_order_by_id(o.id)
+                except APIError:
+                    pass
             for _ in range(20):
                 if not self._open_orders(ticker):
                     break
@@ -126,6 +130,19 @@ class Broker:
             else:
                 self.trading.submit_order(MarketOrderRequest(symbol=ticker, qty=qty, side=OrderSide.SELL,
                                                              time_in_force=TimeInForce.DAY))
+            return True
+        except APIError:
+            return False
+
+    def protect(self, ticker: str, qty: int, stop: float, tp: float) -> bool:
+        """Re-attach a stop-loss + take-profit (OCO) to shares left after a trim."""
+        if qty <= 0:
+            return True
+        req = LimitOrderRequest(symbol=ticker, qty=qty, side=OrderSide.SELL, time_in_force=TimeInForce.GTC,
+                                order_class=OrderClass.OCO, limit_price=tp,
+                                take_profit=TakeProfitRequest(limit_price=tp), stop_loss=StopLossRequest(stop_price=stop))
+        try:
+            self.trading.submit_order(req)
             return True
         except APIError:
             return False

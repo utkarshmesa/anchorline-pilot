@@ -26,7 +26,7 @@ class FakeTrading:
 
     def _order(self, **kw):
         base = dict(id=str(next(_ids)), legs=None, filled_avg_price=None, filled_at=None, client_order_id=None,
-                    limit_price=None, stop_price=None)
+                    limit_price=None, stop_price=None, parent=None)
         o = NS(**{**base, **kw})
         self.orders[o.id] = o
         return o
@@ -88,7 +88,12 @@ class FakeTrading:
         raise APIError('{"code":40410000,"message":"order not found"}')
 
     def cancel_order_by_id(self, oid):
-        self.orders[oid].status = "canceled"
+        o = self.orders[oid]
+        if o.status not in ("new", "held"):
+            raise APIError('{"code":42210000,"message":"order is not cancelable"}')
+        for x in self.orders.values():   # OCO: the sibling leg goes too
+            if x.symbol == o.symbol and x.side == "sell" and x.status in ("new", "held") and x.parent == o.parent:
+                x.status = "canceled"
 
     def submit_order(self, req):
         side = str(req.side).split(".")[-1].lower()
@@ -103,10 +108,19 @@ class FakeTrading:
             self.pos[t] = self.pos.get(t, 0) + qty
             if req.stop_loss:
                 self._order(symbol=t, qty=qty, side="sell", order_type="stop", status="held",
-                            stop_price=req.stop_loss.stop_price)
+                            stop_price=req.stop_loss.stop_price, parent=o.id)
                 self._order(symbol=t, qty=qty, side="sell", order_type="limit", status="new",
-                            limit_price=req.take_profit.limit_price)
+                            limit_price=req.take_profit.limit_price, parent=o.id)
             return o
+        if str(getattr(req, "order_class", "")).lower().endswith("oco"):
+            held = sum(x.qty for x in self.open_orders(t) if x.side == "sell")
+            if qty > self.pos.get(t, 0) - held:
+                raise APIError('{"code":40310000,"message":"insufficient qty available for order"}')
+            pid = f"oco-{next(_ids)}"
+            self._order(symbol=t, qty=qty, side="sell", order_type="limit", status="new",
+                        limit_price=req.take_profit.limit_price, parent=pid)
+            return self._order(symbol=t, qty=qty, side="sell", order_type="stop", status="held",
+                               stop_price=req.stop_loss.stop_price, parent=pid)
         return self._sell(t, qty)
 
     def close_position(self, t, close_options=None):

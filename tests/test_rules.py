@@ -49,6 +49,7 @@ def test_entry_ok_on_clean_candidate():
     ({"prev_dollar_volume": 1_000_000}, {}, {}, 0, set(), "volume"),
     ({"price": 107, "prev_close": 100}, {}, {}, 0, set(), "moved"),
     ({}, {}, {}, 0, {"AAPL"}, "already"),
+    ({}, {}, {"positions": {"AAPL": 1_000}}, 0, set(), "holding"),
     ({}, {}, {}, 6, set(), "limit"),
     ({}, {}, {"equity": 96_900}, 0, set(), "halt"),
 ])

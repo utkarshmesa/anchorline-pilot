@@ -63,3 +63,19 @@ def test_account_and_positions():
     eq, cash = b.account()
     assert eq == 100_000 and cash == 99_500
     assert b.positions() == {"ACME": (10, 50.0, 500.0)}
+
+
+def test_exit_survives_oco_sibling_already_cancelled():
+    """Real Alpaca: cancelling one bracket leg cancels its sibling; cancelling that sibling then errors."""
+    b = FakeBroker(prices={"ACME": 50.0})
+    b.enter(1, "ACME", 10, 48.5, 53.0)
+    assert b.exit("ACME") is True and "ACME" not in b.fake.pos
+
+
+def test_protect_places_oco_for_remaining_shares():
+    b = FakeBroker(prices={"ACME": 50.0})
+    b.enter(1, "ACME", 10, 48.5, 53.0)
+    assert b.exit("ACME", 4) is True
+    assert b.protect("ACME", 6, 48.5, 53.0) is True
+    legs = b.fake.open_orders("ACME")
+    assert sorted(o.order_type for o in legs) == ["limit", "stop"] and all(o.qty == 6 for o in legs)

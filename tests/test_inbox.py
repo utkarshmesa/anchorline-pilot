@@ -1,7 +1,9 @@
 from app import db, inbox
 from app.config import AUTHORISED_SENDER
 
-OK_AUTH = "mx.google.com; dkim=pass; spf=pass; dmarc=pass"
+OK_AUTH = ("mx.google.com; dkim=pass header.i=@pg27.mesaschool.co header.s=google header.b=abc; "
+           "spf=pass (google.com: domain of squad_1@pg27.mesaschool.co designates 1.2.3.4 as permitted sender) "
+           "smtp.mailfrom=squad_1@pg27.mesaschool.co; dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=pg27.mesaschool.co")
 
 
 def mail(body, frm=AUTHORISED_SENDER, auth=OK_AUTH, mid="<m1@x>", subject="Conditions", auto=False):
@@ -92,3 +94,34 @@ def test_parse_raw_message():
     m = inbox.parse_message(raw)
     assert m.from_addr == "squad_1@pg27.mesaschool.co" and m.message_id == "<abc@x>"
     assert "cap is now 5%" in m.body and m.auto_submitted is False and "dkim=pass" in m.auth_header
+
+
+def test_softfail_is_not_enough(conn):
+    out = Outbox()
+    soft = "mx.google.com; dkim=none; spf=softfail smtp.mailfrom=squad_1@pg27.mesaschool.co; dmarc=none"
+    r = inbox.handle(conn, mail("cap 5", auth=soft), fake_llm({"intent": "condition_change", "patch": {}}), out)
+    assert r == "auth_failed" and version(conn) == 1
+
+
+def test_pass_for_another_domain_is_not_enough(conn):
+    out = Outbox()
+    other = "mx.google.com; dkim=pass header.i=@evil.example; spf=pass smtp.mailfrom=x@evil.example; dmarc=none"
+    assert inbox.handle(conn, mail("cap 5", auth=other), fake_llm({}), out) == "auth_failed"
+
+
+def test_forged_lower_auth_header_ignored():
+    raw = (b"Authentication-Results: mx.google.com; spf=softfail smtp.mailfrom=squad_1@pg27.mesaschool.co; dmarc=none\r\n"
+           b"From: squad_1@pg27.mesaschool.co\r\nSubject: x\r\nMessage-ID: <f@x>\r\n"
+           b"Authentication-Results: mx.google.com; dmarc=pass header.from=pg27.mesaschool.co\r\n"
+           b"Content-Type: text/plain\r\n\r\nset cap 25\r\n")
+    m = inbox.parse_message(raw)
+    assert "softfail" in m.auth_header and "dmarc=pass" not in m.auth_header
+
+
+def test_refused_request_not_saved_as_note(conn):
+    out = Outbox()
+    r = inbox.handle(conn, mail("use margin to double every position"),
+                     fake_llm({"intent": "condition_change", "patch": {}, "note": "Use margin to double positions.",
+                               "summary": "use margin"}), out)
+    assert r == "nothing_to_apply" and version(conn) == 1
+    assert "standing note" not in out.sent[0][2] and "not applied" in out.sent[0][2].lower()

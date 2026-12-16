@@ -36,7 +36,7 @@ def _d(s: str) -> date:
 def tick(deps: Deps, now_utc: datetime, budget_s: float = 20.0) -> dict:
     conn, broker = deps.conn, deps.broker
     start = deps.clock()
-    out = {"steps": [], "errors": []}
+    out = {"steps": [], "errors": [], "warnings": []}
 
     def over_budget() -> bool:
         return deps.clock() - start > budget_s
@@ -81,7 +81,8 @@ def tick(deps: Deps, now_utc: datetime, budget_s: float = 20.0) -> dict:
             step("exits", lambda: _exits(conn, broker, now_utc, now_et, pilot_end, s, ctx["version"]))
         step("ingest", lambda: _ingest_and_label(deps, now_utc, ctx["note"], log_cost, over_budget, out),
              skippable=True)
-        step("entries", lambda: _entries(conn, broker, now_utc, now_et, ctx, pilot_end, out), skippable=True)
+        step("entries", lambda: _entries(conn, broker, now_utc, now_et, ctx, pilot_end, out, over_budget),
+             skippable=True)
         step("equity", lambda: _equity_snapshot(conn, broker, now_utc))
         if deps.report:
             step("report", lambda: _report(deps, now_ist, ctx["days"], pilot_end, s))
@@ -155,6 +156,10 @@ def _exits(conn, broker, now_utc, now_et, pilot_end, s, version):
     for ticker, sell_qty in rules.trims({t: (q, px) for t, (q, px, _) in held.items()}, equity, s).items():
         if broker.exit(ticker, sell_qty):
             px = held[ticker][1]
+            row = conn.execute("select entry_px from trades where ticker=%s and closed_at is null "
+                               "order by opened_at desc limit 1", [ticker]).fetchone()
+            stop, tp = rules.bracket_prices(float(row[0]) if row and row[0] is not None else px, s)
+            broker.protect(ticker, held[ticker][0] - sell_qty, stop, tp)
             conn.execute("update trades set qty = qty - %s, pnl = pnl + (%s - coalesce(entry_px, %s)) * %s "
                          "where id = (select id from trades where ticker=%s and closed_at is null "
                          "order by opened_at desc limit 1)", [sell_qty, px, px, sell_qty, ticker])
@@ -169,10 +174,10 @@ def _ingest_and_label(deps, now_utc, note, log_cost, over_budget, out):
     conn, broker = deps.conn, deps.broker
     try:
         items, errs = deps.fetch_news(now_utc)
-        out["errors"] += [f"news: {e}" for e in errs]
+        out["warnings"] += [f"news: {e}" for e in errs]   # a feed outage is a warning, not a failed tick
         news_mod.store_new(conn, news_mod.fresh(items, now_utc))
     except Exception as e:
-        out["errors"].append(f"news: {type(e).__name__}: {e}"[:300])
+        out["warnings"].append(f"news: {type(e).__name__}: {e}"[:300])
     rows = conn.execute(
         "select n.id, n.feed, n.url, n.headline, n.summary, n.published_at, n.symbols from news n "
         "left join signals s on s.news_id = n.id where s.id is null and n.published_at >= %s "
@@ -206,7 +211,7 @@ def _ingest_and_label(deps, now_utc, note, log_cost, over_budget, out):
              lab.reason, key, tr, sc, decision, why, lab.conflicts_with_note])
 
 
-def _entries(conn, broker, now_utc, now_et, ctx, pilot_end, out):
+def _entries(conn, broker, now_utc, now_et, ctx, pilot_end, out, over_budget=lambda: False):
     s, days = ctx["s"], ctx["days"]
     conn.execute("update signals set decision='rejected', decision_reason='expired before an entry window' "
                  "where decision='pending' and created_at < %s", [now_utc - timedelta(hours=NEWS_MAX_AGE_H)])
@@ -217,6 +222,12 @@ def _entries(conn, broker, now_utc, now_et, ctx, pilot_end, out):
         "select s.id, s.ticker, s.sector, s.direction, s.score, s.conflicts, n.url from signals s "
         "join news n on n.id = s.news_id where s.decision='pending' order by s.score desc").fetchall()
     for sid, ticker, sector, direction, score, conflicts, url in pending:
+        why = rules.quick_reject(ticker, sector, direction, float(score), bool(url), bool(conflicts), s)
+        if why:  # no broker calls for ideas that fail on their own
+            conn.execute("update signals set decision='rejected', decision_reason=%s where id=%s", [why, sid])
+            continue
+        if over_budget():
+            break  # the rest stay pending for the next tick
         try:
             today = conn.execute("select ticker from trades where opened_at >= %s", [day_start]).fetchall()
             traded = {r[0] for r in today}
