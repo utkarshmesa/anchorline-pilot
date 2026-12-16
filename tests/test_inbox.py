@@ -188,3 +188,19 @@ def test_handler_passes_current_settings_to_the_reader(conn):
         return {"intent": "condition_change", "patch": {"excluded_tickers": ["TSLA", "NVDA"]}, "note": "", "summary": ""}
     inbox.handle(conn, mail("also avoid NVDA"), llm, Outbox())
     assert seen["current"]["position_cap_pct"] == 10 and "excluded_tickers" in seen["current"]
+
+
+def test_close_all_also_pauses_buying(conn):
+    out = Outbox()
+    r = inbox.handle(conn, mail("sell everything"),
+                     fake_llm({"intent": "condition_change", "patch": {"close_all_now": True}, "note": "", "summary": ""}), out)
+    s = db.active_settings(conn)[1]
+    assert r == "applied" and s["close_all_now"] is True and s["entries_paused"] is True
+    assert "resume" in out.sent[0][2].lower()
+
+
+def test_close_all_keeps_buying_if_karthik_says_so(conn):
+    inbox.handle(conn, mail("sell everything but keep trading"),
+                 fake_llm({"intent": "condition_change", "patch": {"close_all_now": True, "entries_paused": False},
+                           "note": "", "summary": ""}), Outbox())
+    assert db.active_settings(conn)[1]["entries_paused"] is False

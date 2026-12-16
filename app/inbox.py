@@ -178,6 +178,10 @@ def handle(conn, mail: Mail, llm, send) -> str:
     patch = parsed.get("patch") or {}
     clean, notes = validate_patch(patch, current)
     changed = {k: v for k, v in clean.items() if current.get(k) != v}
+    paused_by_close_all = False
+    if clean.get("close_all_now") and "entries_paused" not in clean and not current.get("entries_paused"):
+        changed["entries_paused"] = True   # "sell everything" means stay in cash until Karthik says resume
+        paused_by_close_all = True
     note = (parsed.get("note") or "").strip()
     text = f"{mail.subject}\n{mail.body}\n{parsed.get('summary', '')}"
     refused = [name for name, rx in _RAILS.items() if rx.search(text)]
@@ -191,6 +195,8 @@ def handle(conn, mail: Mail, llm, send) -> str:
     if note:
         lines.append("Applied as a standing note (enforced by the model, not by code, so it is weaker):")
         lines.append(f"  {note}")
+    if paused_by_close_all:
+        lines.append("New buying is paused so the account stays in cash. Email 'resume trading' to start again.")
     if notes:
         lines.append("Adjusted or ignored:")
         lines += [f"  {n}" for n in notes]
