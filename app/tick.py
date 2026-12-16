@@ -1,4 +1,5 @@
 """One stateless, idempotent cycle. Every step is a 'due' check; a missed or repeated tick is harmless."""
+import imaplib
 import os
 import re
 import traceback
@@ -10,7 +11,7 @@ from zoneinfo import ZoneInfo
 from psycopg.types.json import Jsonb
 
 from app import db, inbox, learning, llm as llm_mod, market, news as news_mod, rules
-from app.config import DEFAULT_PILOT_END, DEFAULT_PILOT_START, MAX_LLM_CALLS_PER_TICK, NEWS_MAX_AGE_H
+from app.config import AUTHORISED_SENDER, DEFAULT_PILOT_END, DEFAULT_PILOT_START, MAX_LLM_CALLS_PER_TICK, NEWS_MAX_AGE_H
 
 ET = ZoneInfo("America/New_York")
 IST = ZoneInfo("Asia/Kolkata")
@@ -134,7 +135,7 @@ def _reconcile(conn, broker, now_utc):
 
 
 def _inbox(deps, log_cost):
-    parse = lambda subject, body: llm_mod.parse_email(deps.llm, subject, body, log_cost)
+    parse = lambda subject, body, current=None: llm_mod.parse_email(deps.llm, subject, body, log_cost, current)
     for mail, ack in deps.imap_fetch():
         inbox.handle(deps.conn, mail, parse, deps.send)
         ack()
@@ -342,8 +343,15 @@ def build_deps() -> Deps:
         return items, errs
 
     def imap_fetch():
-        mails, m = inbox.fetch_unseen("imap.gmail.com", env["MAIL_ADDRESS"], env["MAIL_APP_PASSWORD"])
-        return [(mail, (lambda u=mail.uid: inbox.mark_seen(m, u))) for mail in mails]
+        m = imaplib.IMAP4_SSL("imap.gmail.com", 993, timeout=8)
+        m.login(env["MAIL_ADDRESS"], env["MAIL_APP_PASSWORD"])
+        known = lambda mid: conn.execute("select 1 from emails where message_id = %s", [mid]).fetchone() is not None
+        since = _d(env.get("PILOT_START") or DEFAULT_PILOT_START)
+        try:
+            mails = inbox.fetch_from_sender(m, AUTHORISED_SENDER, since, known)
+        finally:
+            m.logout()
+        return [(mail, lambda: None) for mail in mails]
 
     def report(conn_, broker_, now_ist):
         from app import report as report_mod

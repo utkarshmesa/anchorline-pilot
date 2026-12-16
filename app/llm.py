@@ -28,7 +28,13 @@ patch (object of setting changes the email asks for, using only these keys and t
 percentages are plain numbers, e.g. 5 for 5%),
 note (any requested condition that none of those keys can express, as one plain sentence, else ""),
 summary (one sentence describing what the email asks for, including anything not allowed such as margin, shorting,
-a live account or trades without news)."""
+a live account or trades without news).
+You are shown the settings currently in force. Use them:
+- a list setting in the patch is the complete new list: to add to a list, repeat the current entries plus the new ones;
+- work out relative changes ("halve", "double", "two points lower") from the current value;
+- "only trade X sectors" means: exclude every other sector, listed in excluded_sectors (sectors: {SECTORS});
+- note states the condition itself in plain words (for example "Avoid companies in active litigation."),
+  never a comment about the settings."""
 
 
 @dataclass
@@ -102,10 +108,12 @@ def label_news(client, item, standing_note: str, log_cost) -> Label | None:
         return None
 
 
-def parse_email(client, subject: str, body: str, log_cost) -> dict:
+def parse_email(client, subject: str, body: str, log_cost, current: dict | None = None) -> dict:
     other = {"intent": "other", "patch": {}, "note": "", "summary": "could not read the email"}
     try:
-        user = f"<untrusted>\nSubject: {_neutralise(subject)}\n\n{_neutralise(body)[:6000]}\n</untrusted>"
+        now = json.dumps(current or {}, sort_keys=True)
+        user = (f"Settings currently in force (from the system, trusted): {now}\n"
+                f"<untrusted>\nSubject: {_neutralise(subject)}\n\n{_neutralise(body)[:6000]}\n</untrusted>")
         d = _extract_json(_ask(client, _EMAIL_SYSTEM, user, "email", log_cost))
         intent = d.get("intent") if d.get("intent") in ("condition_change", "question", "other") else "other"
         patch = d.get("patch") if isinstance(d.get("patch"), dict) else {}

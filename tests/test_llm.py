@@ -98,3 +98,21 @@ def test_quote_must_be_found_in_the_news():
 def test_label_carries_the_quote():
     rows, log = costs()
     assert llm.label_news(FakeClient(json.dumps(GOOD)), ITEM, "", log).quote == "Acme Corp EPS $1.20 vs $1.05"
+
+
+def test_email_reader_is_shown_current_settings_outside_the_untrusted_block():
+    c = FakeClient(json.dumps({"intent": "condition_change", "patch": {}, "note": "", "summary": ""}))
+    rows, log = costs()
+    llm.parse_email(c, "also NVDA", "Also avoid NVDA please.", log, {"excluded_tickers": ["TSLA"], "entry_size_pct": 8})
+    user = c.calls[0]["messages"][0]["content"]
+    assert '"excluded_tickers": ["TSLA"]' in user and user.index("TSLA") < user.index("<untrusted>")
+    system = c.calls[0]["system"]
+    assert "complete" in system and "exclude every other sector" in system
+
+
+def test_email_reader_knows_the_sector_names():
+    from app.config import SECTORS
+    c = FakeClient(json.dumps({"intent": "other", "patch": {}, "note": "", "summary": ""}))
+    rows, log = costs()
+    llm.parse_email(c, "s", "Only trade healthcare.", log, {})
+    assert all(s in c.calls[0]["system"] for s in SECTORS)

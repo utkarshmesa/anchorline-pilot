@@ -64,3 +64,11 @@ def test_gap_warning(conn):
         conn.execute("insert into ticks (at, ok) values (%s, true)", [datetime(2026, 12, 15, h, m, tzinfo=et)])
     _, body = report.build_daily(conn, FakeBroker(), NOW)
     assert "WARNING" in body and "35 min" in body
+
+
+def test_report_lists_only_karthiks_emails(conn):
+    conn.execute("insert into emails (message_id, from_addr, subject, action) values "
+                 "('<a@x>', 'news@the-ken.com', 'Private newsletter', 'logged_other_sender'), "
+                 "('<b@x>', 'squad_1@pg27.mesaschool.co', 'Cap to 5%', 'applied')")
+    _, body = report.build_daily(conn, FakeBroker(), NOW)
+    assert "Cap to 5%" in body and "Private newsletter" not in body and "the-ken" not in body

@@ -8,6 +8,7 @@ import os
 import re
 import smtplib
 from dataclasses import dataclass, field
+from datetime import date
 from email.message import EmailMessage
 from email.utils import parseaddr
 
@@ -84,6 +85,29 @@ def fetch_unseen(imap_host: str, user: str, password: str) -> tuple[list[Mail], 
     return out, m
 
 
+def fetch_from_sender(m, sender: str, since: date, is_known, limit: int = 10) -> list[Mail]:
+    """Every message from `sender` since `since`, read or unread, that is not handled yet.
+    The mailbox is opened read-only and nothing is marked, so the owner's other mail is never touched."""
+    m.select("INBOX", readonly=True)
+    _, data = m.uid("search", None, "FROM", f'"{sender}"', "SINCE", since.strftime("%d-%b-%Y"))
+    out = []
+    for uid in (data[0] or b"").split():
+        _, parts = m.uid("fetch", uid, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+        head = next((p[1] for p in parts if isinstance(p, tuple)), b"")
+        mid = str(email.message_from_bytes(head).get("Message-ID", "")).strip()
+        if mid and is_known(mid):
+            continue
+        _, parts = m.uid("fetch", uid, "(BODY.PEEK[])")
+        raw = next((p[1] for p in parts if isinstance(p, tuple)), None)
+        if raw:
+            mail = parse_message(raw, uid)
+            if not is_known(mail.message_id):
+                out.append(mail)
+        if len(out) >= limit:
+            break
+    return out
+
+
 def mark_seen(conn_imap, uid: bytes) -> None:
     conn_imap.uid("store", uid, "+FLAGS", "(\\Seen)")
 
@@ -135,7 +159,8 @@ def handle(conn, mail: Mail, llm, send) -> str:
              "Nothing was changed. Please resend it.")
         return "auth_failed"
 
-    parsed = llm(mail.subject, mail.body)
+    version, current, standing = db.active_settings(conn)
+    parsed = llm(mail.subject, mail.body, current)
     intent = parsed.get("intent", "other")
     re_subject = f"Re: {mail.subject}" if mail.subject else "Anchorline pilot"
     dash = os.environ.get("PUBLIC_URL", "")
@@ -150,7 +175,6 @@ def handle(conn, mail: Mail, llm, send) -> str:
              f"message, so nothing was changed.\n\nDashboard: {dash}/karthik")
         return "nothing_to_apply"
 
-    version, current, standing = db.active_settings(conn)
     patch = parsed.get("patch") or {}
     clean, notes = validate_patch(patch, current)
     changed = {k: v for k, v in clean.items() if current.get(k) != v}

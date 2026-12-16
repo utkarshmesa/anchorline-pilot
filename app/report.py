@@ -94,8 +94,8 @@ def build_daily(conn, broker, now_ist: datetime) -> tuple[str, str]:
     for vid, cnote, subj in changes:
         L.append(f"  Changed (version {vid}): {cnote}" + (f" — from email '{subj}'" if subj else ""))
 
-    mails = conn.execute("select from_addr, subject, action from emails where received_at > %s order by received_at",
-                         [since]).fetchall()
+    mails = conn.execute("select from_addr, subject, action from emails where received_at > %s and from_addr = %s "
+                         "order by received_at", [since, AUTHORISED_SENDER]).fetchall()   # never the owner's own mail
     L.append("\nEMAILS RECEIVED")
     for frm, subj, action in mails:
         L.append(f"  {frm}: '{subj}' -> {action}")

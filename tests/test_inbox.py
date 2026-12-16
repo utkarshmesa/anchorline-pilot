@@ -19,7 +19,7 @@ class Outbox:
 
 
 def fake_llm(result):
-    return lambda subject, body: result
+    return lambda subject, body, current=None: result
 
 
 def version(conn):
@@ -125,3 +125,66 @@ def test_refused_request_not_saved_as_note(conn):
                                "summary": "use margin"}), out)
     assert r == "nothing_to_apply" and version(conn) == 1
     assert "standing note" not in out.sent[0][2] and "not applied" in out.sent[0][2].lower()
+
+
+# --- fetching: only the authorised sender, read or unread, never marking anything ---------------------------
+from datetime import date
+
+
+def raw(frm, mid, subject="cap", body="cap is now 5%"):
+    return (f"From: Someone <{frm}>\r\nSubject: {subject}\r\nMessage-ID: {mid}\r\n"
+            f"Authentication-Results: mx.google.com; dmarc=pass\r\nContent-Type: text/plain\r\n\r\n{body}\r\n").encode()
+
+
+class FakeIMAP:
+    def __init__(self, msgs):
+        self.msgs = msgs              # uid(bytes) -> (from_addr, raw bytes)
+        self.readonly = None
+        self.stored = []
+        self.searches = []
+
+    def select(self, box, readonly=False):
+        self.readonly = readonly
+        return "OK", [b"1"]
+
+    def uid(self, cmd, *args):
+        if cmd == "search":
+            self.searches.append(args)
+            want = args[args.index("FROM") + 1].strip('"')
+            return "OK", [b" ".join(u for u, (frm, _) in self.msgs.items() if frm == want)]
+        if cmd == "fetch":
+            u, what = args
+            data = self.msgs[u][1]
+            if "MESSAGE-ID" in what:
+                data = next(l for l in data.split(b"\r\n") if l.startswith(b"Message-ID")) + b"\r\n\r\n"
+            return "OK", [(b"x", data)]
+        if cmd == "store":
+            self.stored.append(args)
+            return "OK", []
+
+
+def test_fetch_finds_karthik_mail_even_when_already_read_and_skips_others():
+    m = FakeIMAP({b"1": ("news@ken.com", raw("news@ken.com", "<n1@x>")),
+                  b"2": (AUTHORISED_SENDER, raw(AUTHORISED_SENDER, "<k1@x>"))})
+    got = inbox.fetch_from_sender(m, AUTHORISED_SENDER, date(2026, 12, 14), is_known=lambda mid: False)
+    assert [g.message_id for g in got] == ["<k1@x>"]
+    assert m.readonly is True and m.stored == []                  # the user's inbox is never changed
+    assert "SINCE" in m.searches[0] and "14-Dec-2026" in m.searches[0]
+
+
+def test_fetch_skips_mail_already_handled():
+    m = FakeIMAP({b"2": (AUTHORISED_SENDER, raw(AUTHORISED_SENDER, "<k1@x>")),
+                  b"3": (AUTHORISED_SENDER, raw(AUTHORISED_SENDER, "<k2@x>"))})
+    got = inbox.fetch_from_sender(m, AUTHORISED_SENDER, date(2026, 12, 14), is_known=lambda mid: mid == "<k1@x>")
+    assert [g.message_id for g in got] == ["<k2@x>"]
+
+
+# --- the reader sees the settings now in force ----------------------------------------------------------------
+def test_handler_passes_current_settings_to_the_reader(conn):
+    seen = {}
+
+    def llm(subject, body, current=None):
+        seen["current"] = current
+        return {"intent": "condition_change", "patch": {"excluded_tickers": ["TSLA", "NVDA"]}, "note": "", "summary": ""}
+    inbox.handle(conn, mail("also avoid NVDA"), llm, Outbox())
+    assert seen["current"]["position_cap_pct"] == 10 and "excluded_tickers" in seen["current"]
