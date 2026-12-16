@@ -1,3 +1,4 @@
+# Backup for cron-job.org: calls /api/tick every 10 minutes (the tick is idempotent).
 name: backup-tick
 on:
   schedule:
