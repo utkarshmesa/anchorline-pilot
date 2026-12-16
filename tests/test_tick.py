@@ -233,3 +233,45 @@ def test_spy_benchmark_recorded(conn):
     tick(d, et(16, 10, 10))
     assert conn.execute("select day, spy_open from benchmark").fetchall() == [(date(2026, 12, 14), 690.0)]
     assert float(conn.execute("select spy from equity order by at desc limit 1").fetchone()[0]) == 700.0
+
+
+def _news(n, feed="alpaca", published=None, symbols=("ACME",)):
+    return NewsItem(feed, f"https://q/{feed}/{n}", "Acme Corp beats Q4 estimates",
+                    "Acme Corp reported EPS above estimates.", published or et(16, 9, 0), list(symbols))
+
+
+def _labelled(conn):
+    return [r[0] for r in conn.execute(
+        "select n.url from signals s join news n on n.id = s.news_id where s.ticker is not null order by n.url")]
+
+
+def test_newest_news_is_read_first(conn, monkeypatch):
+    monkeypatch.setattr("app.tick.MAX_LLM_CALLS_PER_TICK", 1)
+    d = make(conn, news=[_news(1, published=et(16, 1, 0)), _news(2, published=et(16, 9, 0))])
+    tick(d, et(16, 10, 0))
+    assert _labelled(conn) == ["https://q/alpaca/2"]
+
+
+def test_alpaca_news_is_read_before_filings(conn, monkeypatch):
+    monkeypatch.setattr("app.tick.MAX_LLM_CALLS_PER_TICK", 1)
+    d = make(conn, news=[_news(1, feed="edgar", published=et(16, 1, 0)), _news(2, published=et(16, 5, 0)),
+                         _news(3, feed="edgar", published=et(16, 9, 0))])
+    tick(d, et(16, 10, 0))
+    assert _labelled(conn) == ["https://q/alpaca/2"]
+
+
+def test_untradable_story_skips_the_model(conn):
+    llm = FakeLLM()
+    tick(make(conn, news=[_news(1, symbols=("FAN", "AT."))], llm=llm), et(16, 10, 0))
+    assert llm.calls == 0
+    assert conn.execute("select decision, decision_reason from signals").fetchone() == (
+        "rejected", "no tradable US stock in the story")
+
+
+def test_untradable_stories_do_not_use_up_model_reads(conn, monkeypatch):
+    monkeypatch.setattr("app.tick.MAX_LLM_CALLS_PER_TICK", 1)
+    d = make(conn, news=[_news(1, published=et(16, 1, 0), symbols=("FAN",)),
+                         _news(2, published=et(16, 5, 0)),
+                         _news(3, published=et(16, 9, 0), symbols=("AT.",))])
+    tick(d, et(16, 10, 0))
+    assert _labelled(conn) == ["https://q/alpaca/2"]

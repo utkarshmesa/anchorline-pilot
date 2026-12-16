@@ -184,7 +184,8 @@ def _ingest_and_label(deps, now_utc, note, log_cost, over_budget, out):
     rows = conn.execute(
         "select n.id, n.feed, n.url, n.headline, n.summary, n.published_at, n.symbols from news n "
         "left join signals s on s.news_id = n.id where s.id is null and n.published_at >= %s "
-        "order by n.published_at asc limit %s", [now_utc - timedelta(hours=NEWS_MAX_AGE_H), MAX_LLM_CALLS_PER_TICK]
+        "order by (n.feed = 'alpaca') desc, n.published_at desc limit %s",   # fresh news first; filings carry little text
+        [now_utc - timedelta(hours=NEWS_MAX_AGE_H), MAX_LLM_CALLS_PER_TICK * 10]
     ).fetchall()
     cap = float(os.environ.get("LLM_DAILY_BUDGET_USD", "1.00"))
     day_start = now_utc.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -192,18 +193,22 @@ def _ingest_and_label(deps, now_utc, note, log_cost, over_budget, out):
     if rows and spent >= cap:   # emails are still read: a stop or pause must always get through
         out["warnings"].append(f"llm budget: ${spent:.2f} spent today (cap ${cap:.2f}); news labelling paused")
         return
-    assets = None
+    assets = broker.tradable_assets() if rows else {}
+    calls = 0
     for nid, feed, url, headline, summary, published_at, symbols in rows:
-        if over_budget():
+        if over_budget() or calls >= MAX_LLM_CALLS_PER_TICK:
             break
         item = news_mod.NewsItem(feed, url, headline, summary, published_at, list(symbols or []))
+        if item.symbols and not any(t in assets for t in item.symbols):   # e.g. London listings: no model call
+            conn.execute("insert into signals (news_id, decision, decision_reason) values (%s,'rejected',"
+                         "'no tradable US stock in the story') on conflict (news_id) do nothing", [nid])
+            continue
+        calls += 1
         lab = llm_mod.label_news(deps.llm, item, note, log_cost)
         if lab is None:
             conn.execute("insert into signals (news_id, decision, decision_reason) values (%s,'rejected',"
                          "'model gave no valid label') on conflict (news_id) do nothing", [nid])
             continue
-        if assets is None:
-            assets = broker.tradable_assets()
         text = f"{headline} {summary}".lower()
         verified = (lab.ticker in assets and (not item.symbols or lab.ticker in item.symbols)
                     and _first_word(assets.get(lab.ticker, "")) != ""
