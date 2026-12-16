@@ -151,35 +151,8 @@ def summary(request: Request):
                        best=pnl[-1] if pnl else None, worst=pnl[0] if pnl else None)
 
 
-def _deep_checks() -> dict:
-    """TEMPORARY (Task 1 deploy smoke): can this host reach IMAP, SMTP and the DB? Booleans only."""
-    import imaplib
-    import smtplib
-    out = {}
-    user, pw = os.environ.get("MAIL_ADDRESS", ""), os.environ.get("MAIL_APP_PASSWORD", "")
-    try:
-        m = imaplib.IMAP4_SSL("imap.gmail.com", 993, timeout=8)
-        m.login(user, pw)
-        m.logout()
-        out["imap"] = True
-    except Exception as e:
-        out["imap"] = f"failed: {type(e).__name__}"
-    try:
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=8) as s:
-            s.login(user, pw)
-        out["smtp"] = True
-    except Exception as e:
-        out["smtp"] = f"failed: {type(e).__name__}"
-    try:
-        with db.connect() as c:
-            out["db"] = c.execute("select 1").fetchone()[0] == 1
-    except Exception as e:
-        out["db"] = f"failed: {type(e).__name__}"
-    return out
-
-
 @app.get("/health")
-def health(request: Request, deep: int = 0):
+def health():
     body = {"ok": True}
     try:
         with db.connect() as conn:
@@ -187,6 +160,4 @@ def health(request: Request, deep: int = 0):
         body["last_ok_tick"] = t.isoformat() if t else None
     except Exception as e:
         body["db"] = f"failed: {type(e).__name__}"
-    if deep and _authorised(request):
-        body["checks"] = _deep_checks()
     return body

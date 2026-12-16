@@ -78,3 +78,9 @@ def test_tick_rejected_when_secret_unset(client, monkeypatch):
     monkeypatch.setattr(web, "run_tick", lambda: calls.append(1) or {})
     monkeypatch.delenv("CRON_SECRET")
     assert client.post("/api/tick", headers={"Authorization": "Bearer "}).status_code == 401 and calls == []
+
+
+def test_health_has_no_deep_checks(client):
+    r = client.get("/health?deep=1", headers={"Authorization": f"Bearer {TOKEN}"})
+    assert r.status_code == 200 and "checks" not in r.json()
+    assert not hasattr(web, "_deep_checks")
